@@ -50,7 +50,7 @@ export const mfaVerifySchema = z.object({ code: z.string().regex(/^\d{6}$/) });
 const phoneAo = z
   .string()
   .trim()
-  .regex(/^\+?244?\s?9\d{2}\s?\d{3}\s?\d{3}$|^9\d{8}$/, 'Número angolano inválido (ex.: 923 000 000)');
+  .regex(/^(\+?244[\s-]?)?9\d{2}[\s-]?\d{3}[\s-]?\d{3}$/, 'Número angolano inválido (ex.: 923 000 000)');
 
 export const businessProfileSchema = z.object({
   tradeName: z.string().trim().min(2).max(160),

@@ -147,6 +147,7 @@ export function loadConfig(source: Record<string, string | undefined> = process.
     if (paymentProvider === 'fake') problems.push('PAYMENT_PROVIDER_MODE=fake é proibido em produção');
     if (metaProvider === 'mock') problems.push('META_PROVIDER_MODE=mock é proibido em produção');
     if (!env.DATABASE_URL) problems.push('DATABASE_URL é obrigatório em produção');
+    if (source.THROTTLE_DISABLED === 'true') problems.push('THROTTLE_DISABLED é proibido em produção');
     if (!env.REDIS_URL) problems.push('REDIS_URL é obrigatório em produção');
     if (!env.APP_URL) problems.push('APP_URL é obrigatório em produção');
     if (!env.FRONTEND_URL) problems.push('FRONTEND_URL é obrigatório em produção');

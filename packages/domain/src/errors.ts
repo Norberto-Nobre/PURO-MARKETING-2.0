@@ -3,7 +3,7 @@ export class DomainError extends Error {
   constructor(
     public readonly code: string,
     message: string,
-    public readonly status: 400 | 401 | 403 | 404 | 409 | 422 | 423 | 503 = 422,
+    public readonly status: 400 | 401 | 403 | 404 | 409 | 413 | 415 | 422 | 423 | 503 = 422,
     public readonly details?: unknown,
   ) {
     super(message);
