@@ -34,7 +34,7 @@ export const CampaignTransitions: Record<CampaignStatus, Partial<Record<Campaign
     ACTIVA: ['WORKER'],
     AGENDADA: ['WORKER'],
     REJEITADA_EXTERNA: ['WORKER'],
-    PAUSADA: ['ADMIN', 'WORKER'],
+    PAUSADA: ['ADMIN', 'CLIENT', 'WORKER'],
     CANCELADA: ['ADMIN'],
   },
   AGENDADA: { ACTIVA: ['WORKER'], PAUSADA: ['ADMIN', 'CLIENT', 'WORKER'], CANCELADA: ['ADMIN'] },
