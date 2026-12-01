@@ -1,0 +1,28 @@
+{
+  "name": "@pm2/database",
+  "version": "0.1.0",
+  "private": true,
+  "main": "dist/index.js",
+  "types": "dist/index.d.ts",
+  "prisma": {
+    "schema": "prisma/schema.prisma",
+    "seed": "node dist/seed.js"
+  },
+  "scripts": {
+    "generate": "prisma generate",
+    "build": "prisma generate && tsc -p tsconfig.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "migrate:dev": "prisma migrate dev",
+    "migrate:deploy": "prisma migrate deploy",
+    "seed": "node dist/seed.js",
+    "bootstrap-admin": "node dist/bootstrap-admin.js"
+  },
+  "dependencies": {
+    "@pm2/contracts": "0.1.0",
+    "@prisma/client": "6.19.3",
+    "argon2": "0.45.2"
+  },
+  "devDependencies": {
+    "prisma": "6.19.3"
+  }
+}

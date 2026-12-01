@@ -1,0 +1,882 @@
+// PM2.0 — Puro Marketing 2.0 — MySQL 8.x (InnoDB, utf8mb4). Fonte única do modelo de dados.
+// Dinheiro: BIGINT em unidades mínimas (cêntimos de Kz). Datas/horas em UTC.
+
+generator client {
+  provider      = "prisma-client-js"
+  binaryTargets = ["native", "debian-openssl-3.0.x"]
+}
+
+datasource db {
+  provider = "mysql"
+  url      = env("DATABASE_URL")
+}
+
+// ───────────── Identidade, sessões e RBAC ─────────────
+
+model User {
+  id              String    @id @default(cuid())
+  email           String    @unique @db.VarChar(190)
+  name            String    @db.VarChar(120)
+  passwordHash    String    @map("password_hash") @db.VarChar(255)
+  status          String    @default("ACTIVE") @db.VarChar(20) // ACTIVE | SUSPENDED
+  emailVerifiedAt DateTime? @map("email_verified_at")
+  mfaSecretEnc    String?   @map("mfa_secret_enc") @db.Text
+  mfaEnabledAt    DateTime? @map("mfa_enabled_at")
+  failedLogins    Int       @default(0) @map("failed_logins")
+  lockedUntil     DateTime? @map("locked_until")
+  lastLoginAt     DateTime? @map("last_login_at")
+  termsAcceptedAt DateTime? @map("terms_accepted_at")
+  createdAt       DateTime  @default(now()) @map("created_at")
+  updatedAt       DateTime  @updatedAt @map("updated_at")
+  deletedAt       DateTime? @map("deleted_at")
+
+  sessions    Session[]
+  memberships Membership[]
+  roles       UserRole[]
+  tokens      UserToken[]
+
+  @@map("users")
+}
+
+model Session {
+  id                   String    @id @default(cuid())
+  tokenHash            String    @unique @map("token_hash") @db.Char(64)
+  userId               String    @map("user_id")
+  activeOrganizationId String?   @map("active_organization_id")
+  mfaVerified          Boolean   @default(false) @map("mfa_verified")
+  ip                   String?   @db.VarChar(64)
+  userAgent            String?   @map("user_agent") @db.VarChar(300)
+  createdAt            DateTime  @default(now()) @map("created_at")
+  lastSeenAt           DateTime  @default(now()) @map("last_seen_at")
+  expiresAt            DateTime  @map("expires_at")
+  revokedAt            DateTime? @map("revoked_at")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, revokedAt])
+  @@map("sessions")
+}
+
+model UserToken {
+  id        String    @id @default(cuid())
+  userId    String    @map("user_id")
+  type      String    @db.VarChar(30) // EMAIL_VERIFY | PASSWORD_RESET
+  tokenHash String    @unique @map("token_hash") @db.Char(64)
+  expiresAt DateTime  @map("expires_at")
+  usedAt    DateTime? @map("used_at")
+  createdAt DateTime  @default(now()) @map("created_at")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, type])
+  @@map("user_tokens")
+}
+
+model Role {
+  id          String           @id @default(cuid())
+  key         String           @unique @db.VarChar(40)
+  name        String           @db.VarChar(120)
+  permissions RolePermission[]
+  users       UserRole[]
+
+  @@map("roles")
+}
+
+model Permission {
+  id    String           @id @default(cuid())
+  key   String           @unique @db.VarChar(80)
+  roles RolePermission[]
+
+  @@map("permissions")
+}
+
+model RolePermission {
+  roleId       String     @map("role_id")
+  permissionId String     @map("permission_id")
+  role         Role       @relation(fields: [roleId], references: [id], onDelete: Cascade)
+  permission   Permission @relation(fields: [permissionId], references: [id], onDelete: Cascade)
+
+  @@id([roleId, permissionId])
+  @@map("role_permissions")
+}
+
+model UserRole {
+  userId    String   @map("user_id")
+  roleId    String   @map("role_id")
+  grantedBy String?  @map("granted_by")
+  createdAt DateTime @default(now()) @map("created_at")
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  role      Role     @relation(fields: [roleId], references: [id], onDelete: Cascade)
+
+  @@id([userId, roleId])
+  @@map("user_roles")
+}
+
+// ───────────── Organizações (tenants) ─────────────
+
+model Organization {
+  id                 String    @id @default(cuid())
+  name               String    @db.VarChar(160)
+  status             String    @default("ACTIVE") @db.VarChar(20) // ACTIVE | SUSPENDED
+  verificationStatus String    @default("UNVERIFIED") @map("verification_status") @db.VarChar(20) // UNVERIFIED | PENDING | VERIFIED | REJECTED
+  riskLevel          String    @default("STANDARD") @map("risk_level") @db.VarChar(20)
+  spendLimitMinor    BigInt?   @map("spend_limit_minor")
+  createdAt          DateTime  @default(now()) @map("created_at")
+  updatedAt          DateTime  @updatedAt @map("updated_at")
+  deletedAt          DateTime? @map("deleted_at")
+
+  memberships Membership[]
+  invitations Invitation[]
+  profile     BusinessProfile?
+  wallet      Wallet?
+  campaigns   Campaign[]
+  creatives   Creative[]
+
+  @@index([status])
+  @@map("organizations")
+}
+
+model Membership {
+  id             String   @id @default(cuid())
+  userId         String   @map("user_id")
+  organizationId String   @map("organization_id")
+  role           String   @db.VarChar(20) // OWNER | ADMIN | COLLABORATOR
+  status         String   @default("ACTIVE") @db.VarChar(20) // ACTIVE | SUSPENDED
+  createdAt      DateTime @default(now()) @map("created_at")
+
+  user         User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, organizationId])
+  @@index([organizationId, status])
+  @@map("memberships")
+}
+
+model Invitation {
+  id             String    @id @default(cuid())
+  organizationId String    @map("organization_id")
+  email          String    @db.VarChar(190)
+  role           String    @db.VarChar(20)
+  tokenHash      String    @unique @map("token_hash") @db.Char(64)
+  invitedById    String    @map("invited_by_id")
+  expiresAt      DateTime  @map("expires_at")
+  acceptedAt     DateTime? @map("accepted_at")
+  revokedAt      DateTime? @map("revoked_at")
+  createdAt      DateTime  @default(now()) @map("created_at")
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+
+  @@index([organizationId, email])
+  @@map("invitations")
+}
+
+model BusinessProfile {
+  id                String   @id @default(cuid())
+  organizationId    String   @unique @map("organization_id")
+  tradeName         String   @map("trade_name") @db.VarChar(160)
+  legalName         String?  @map("legal_name") @db.VarChar(200)
+  nif               String?  @db.VarChar(20)
+  email             String?  @db.VarChar(190)
+  phone             String?  @db.VarChar(30)
+  businessTypeSlug  String   @map("business_type_slug") @db.VarChar(80)
+  businessTypeOther String?  @map("business_type_other") @db.VarChar(160)
+  suggestedTypeSlug String?  @map("suggested_type_slug") @db.VarChar(80)
+  needsReview       Boolean  @default(false) @map("needs_review")
+  province          String   @db.VarChar(60)
+  municipality      String?  @db.VarChar(120)
+  address           String?  @db.VarChar(300)
+  latitude          Decimal? @db.Decimal(9, 6)
+  longitude         Decimal? @db.Decimal(9, 6)
+  website           String?  @db.VarChar(300)
+  whatsappNumber    String?  @map("whatsapp_number") @db.VarChar(30)
+  whatsappVerified  Boolean  @default(false) @map("whatsapp_verified")
+  language          String   @default("pt-AO") @db.VarChar(10)
+  openingHours      String?  @map("opening_hours") @db.VarChar(500)
+  createdAt         DateTime @default(now()) @map("created_at")
+  updatedAt         DateTime @updatedAt @map("updated_at")
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+
+  @@index([businessTypeSlug])
+  @@map("business_profiles")
+}
+
+model Brand {
+  id             String   @id @default(cuid())
+  organizationId String   @unique @map("organization_id")
+  primaryColor   String?  @map("primary_color") @db.VarChar(7)
+  logoCreativeId String?  @map("logo_creative_id")
+  updatedAt      DateTime @updatedAt @map("updated_at")
+
+  @@map("brands")
+}
+
+// ───────────── Integrações e activos ─────────────
+
+model OAuthState {
+  id             String    @id @default(cuid())
+  stateHash      String    @unique @map("state_hash") @db.Char(64)
+  provider       String    @db.VarChar(20)
+  userId         String    @map("user_id")
+  organizationId String    @map("organization_id")
+  redirectAfter  String?   @map("redirect_after") @db.VarChar(300)
+  expiresAt      DateTime  @map("expires_at")
+  usedAt         DateTime? @map("used_at")
+  createdAt      DateTime  @default(now()) @map("created_at")
+
+  @@map("oauth_states")
+}
+
+model ConnectedAccount {
+  id                 String    @id @default(cuid())
+  organizationId     String    @map("organization_id")
+  provider           String    @db.VarChar(20)
+  externalUserId     String    @map("external_user_id") @db.VarChar(128)
+  displayName        String?   @map("display_name") @db.VarChar(200)
+  status             String    @default("CONNECTED") @db.VarChar(20) // CONNECTED | EXPIRED | REVOKED | ERROR | DISCONNECTED
+  scopes             Json?
+  missingPermissions Json?     @map("missing_permissions")
+  lastVerifiedAt     DateTime? @map("last_verified_at")
+  connectedById      String    @map("connected_by_id")
+  createdAt          DateTime  @default(now()) @map("created_at")
+  updatedAt          DateTime  @updatedAt @map("updated_at")
+
+  credential OAuthCredential?
+  assets     PlatformAsset[]
+
+  @@unique([organizationId, provider, externalUserId])
+  @@map("connected_accounts")
+}
+
+model OAuthCredential {
+  id                 String    @id @default(cuid())
+  connectedAccountId String    @unique @map("connected_account_id")
+  accessTokenEnc     String    @map("access_token_enc") @db.Text
+  refreshTokenEnc    String?   @map("refresh_token_enc") @db.Text
+  keyVersion         Int       @default(1) @map("key_version")
+  expiresAt          DateTime? @map("expires_at")
+  createdAt          DateTime  @default(now()) @map("created_at")
+  updatedAt          DateTime  @updatedAt @map("updated_at")
+
+  connectedAccount ConnectedAccount @relation(fields: [connectedAccountId], references: [id], onDelete: Cascade)
+
+  @@map("oauth_credentials")
+}
+
+model PlatformAsset {
+  id                 String    @id @default(cuid())
+  organizationId     String    @map("organization_id")
+  connectedAccountId String?   @map("connected_account_id")
+  provider           String    @db.VarChar(20)
+  type               String    @db.VarChar(30) // FB_PAGE | IG_ACCOUNT | WA_NUMBER
+  externalId         String    @map("external_id") @db.VarChar(128)
+  name               String    @db.VarChar(200)
+  status             String    @default("AUTHORIZED") @db.VarChar(20) // AUTHORIZED | MISSING_PERMISSIONS | REVOKED
+  sharedWithBusiness Boolean   @default(false) @map("shared_with_business")
+  permissions        Json?
+  lastVerifiedAt     DateTime? @map("last_verified_at")
+  createdAt          DateTime  @default(now()) @map("created_at")
+  updatedAt          DateTime  @updatedAt @map("updated_at")
+
+  connectedAccount ConnectedAccount? @relation(fields: [connectedAccountId], references: [id], onDelete: SetNull)
+
+  @@unique([organizationId, provider, type, externalId])
+  @@map("platform_assets")
+}
+
+model AdAccount {
+  id                String    @id @default(cuid())
+  provider          String    @db.VarChar(20)
+  externalId        String    @map("external_id") @db.VarChar(128)
+  name              String    @db.VarChar(200)
+  currency          String    @db.VarChar(3)
+  timezone          String?   @db.VarChar(64)
+  status            String    @db.VarChar(30)
+  capabilities      Json?
+  billingInfo       Json?     @map("billing_info")
+  healthStatus      String    @default("UNKNOWN") @map("health_status") @db.VarChar(20) // OK | WARNING | ERROR | UNKNOWN
+  healthDetail      String?   @map("health_detail") @db.VarChar(500)
+  lastHealthCheckAt DateTime? @map("last_health_check_at")
+  importedById      String?   @map("imported_by_id")
+  createdAt         DateTime  @default(now()) @map("created_at")
+  updatedAt         DateTime  @updatedAt @map("updated_at")
+
+  assignments AccountAssignment[]
+
+  @@unique([provider, externalId])
+  @@map("ad_accounts")
+}
+
+model AccountAssignment {
+  id             String    @id @default(cuid())
+  organizationId String    @map("organization_id")
+  adAccountId    String    @map("ad_account_id")
+  provider       String    @db.VarChar(20)
+  activeKey      String?   @unique @map("active_key") @db.VarChar(80) // "<org>:<provider>" quando activa; NULL quando terminada
+  assignedById   String    @map("assigned_by_id")
+  createdAt      DateTime  @default(now()) @map("created_at")
+  endedAt        DateTime? @map("ended_at")
+
+  adAccount AdAccount @relation(fields: [adAccountId], references: [id])
+
+  @@index([organizationId, provider])
+  @@map("account_assignments")
+}
+
+// ───────────── Criativos e públicos ─────────────
+
+model Creative {
+  id             String    @id @default(cuid())
+  organizationId String    @map("organization_id")
+  type           String    @db.VarChar(10) // IMAGE | VIDEO
+  name           String    @db.VarChar(200)
+  category       String?   @db.VarChar(60)
+  storageDriver  String    @map("storage_driver") @db.VarChar(10)
+  storageKey     String    @map("storage_key") @db.VarChar(300)
+  mime           String    @db.VarChar(60)
+  sizeBytes      BigInt    @map("size_bytes")
+  sha256         String    @db.Char(64)
+  width          Int?
+  height         Int?
+  aiGenerated    Boolean   @default(false) @map("ai_generated")
+  uploadedById   String    @map("uploaded_by_id")
+  createdAt      DateTime  @default(now()) @map("created_at")
+  deletedAt      DateTime? @map("deleted_at")
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+
+  @@index([organizationId, deletedAt, createdAt])
+  @@map("creatives")
+}
+
+model AudienceTemplate {
+  id               String   @id @default(cuid())
+  slug             String   @unique @db.VarChar(80)
+  name             String   @db.VarChar(120)
+  category         String   @db.VarChar(80)
+  status           String   @default("PUBLISHED") @db.VarChar(20) // DRAFT | PUBLISHED | ARCHIVED
+  currentVersionId String?  @map("current_version_id")
+  createdAt        DateTime @default(now()) @map("created_at")
+  updatedAt        DateTime @updatedAt @map("updated_at")
+
+  versions AudienceTemplateVersion[]
+
+  @@map("audience_templates")
+}
+
+model AudienceTemplateVersion {
+  id          String    @id @default(cuid())
+  templateId  String    @map("template_id")
+  version     Int
+  data        Json
+  createdById String?   @map("created_by_id")
+  publishedAt DateTime? @map("published_at")
+  createdAt   DateTime  @default(now()) @map("created_at")
+
+  template AudienceTemplate @relation(fields: [templateId], references: [id], onDelete: Cascade)
+
+  @@unique([templateId, version])
+  @@map("audience_template_versions")
+}
+
+// ───────────── Campanhas ─────────────
+
+model Campaign {
+  id                 String    @id @default(cuid())
+  organizationId     String    @map("organization_id")
+  name               String    @db.VarChar(120)
+  status             String    @default("RASCUNHO") @db.VarChar(30)
+  provider           String    @default("META") @db.VarChar(20)
+  currentVersionId   String?   @map("current_version_id")
+  submittedVersionId String?   @map("submitted_version_id")
+  approvedVersionId  String?   @map("approved_version_id")
+  parentCampaignId   String?   @map("parent_campaign_id")
+  duplicatedFromId   String?   @map("duplicated_from_id")
+  createdById        String    @map("created_by_id")
+  submittedAt        DateTime? @map("submitted_at")
+  startsAt           DateTime? @map("starts_at")
+  endsAt             DateTime? @map("ends_at")
+  createdAt          DateTime  @default(now()) @map("created_at")
+  updatedAt          DateTime  @updatedAt @map("updated_at")
+  deletedAt          DateTime? @map("deleted_at")
+
+  organization Organization            @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  versions     CampaignVersion[]
+  history      CampaignStatusHistory[]
+  platforms    CampaignPlatform[]
+  approvals    Approval[]
+
+  @@index([organizationId, status, createdAt])
+  @@index([status, submittedAt])
+  @@map("campaigns")
+}
+
+model CampaignVersion {
+  id                        String   @id @default(cuid())
+  campaignId                String   @map("campaign_id")
+  version                   Int
+  data                      Json
+  contentHash               String   @map("content_hash") @db.Char(64)
+  days                      Int?
+  dailyMinor                BigInt?  @map("daily_minor")
+  mediaMinor                BigInt?  @map("media_minor")
+  feeMinor                  BigInt?  @map("fee_minor")
+  taxMinor                  BigInt?  @map("tax_minor")
+  totalMinor                BigInt?  @map("total_minor")
+  feeRuleId                 String?  @map("fee_rule_id")
+  feeRuleVersion            Int?     @map("fee_rule_version")
+  audienceTemplateVersionId String?  @map("audience_template_version_id")
+  audiencePayload           Json?    @map("audience_payload")
+  createdById               String   @map("created_by_id")
+  createdAt                 DateTime @default(now()) @map("created_at")
+
+  campaign Campaign @relation(fields: [campaignId], references: [id], onDelete: Cascade)
+
+  @@unique([campaignId, version])
+  @@map("campaign_versions")
+}
+
+model CampaignPlatform {
+  id                   String    @id @default(cuid())
+  campaignId           String    @map("campaign_id")
+  provider             String    @db.VarChar(20)
+  adAccountId          String?   @map("ad_account_id")
+  externalStatus       String?   @map("external_status") @db.VarChar(40)
+  externalReviewStatus String?   @map("external_review_status") @db.VarChar(40)
+  externalIssues       Json?     @map("external_issues")
+  budgetMinor          BigInt?   @map("budget_minor")
+  platformCurrency     String?   @map("platform_currency") @db.VarChar(3)
+  platformBudgetMinor  BigInt?   @map("platform_budget_minor")
+  fxQuoteId            String?   @map("fx_quote_id")
+  lastSyncAt           DateTime? @map("last_sync_at")
+  createdAt            DateTime  @default(now()) @map("created_at")
+  updatedAt            DateTime  @updatedAt @map("updated_at")
+
+  campaign Campaign @relation(fields: [campaignId], references: [id], onDelete: Cascade)
+
+  @@unique([campaignId, provider])
+  @@map("campaign_platforms")
+}
+
+model Approval {
+  id                String    @id @default(cuid())
+  campaignId        String    @map("campaign_id")
+  campaignVersionId String    @map("campaign_version_id")
+  reservationId     String?   @map("reservation_id")
+  decision          String    @db.VarChar(30) // APPROVED | CHANGES_REQUESTED | REJECTED
+  reason            String?   @db.Text
+  internalNote      String?   @map("internal_note") @db.Text
+  decidedById       String    @map("decided_by_id")
+  createdAt         DateTime  @default(now()) @map("created_at")
+  invalidatedAt     DateTime? @map("invalidated_at")
+  invalidReason     String?   @map("invalid_reason") @db.VarChar(300)
+
+  campaign Campaign @relation(fields: [campaignId], references: [id], onDelete: Cascade)
+
+  @@index([campaignId, createdAt])
+  @@map("approvals")
+}
+
+model ExternalCampaignObject {
+  id                String   @id @default(cuid())
+  campaignId        String   @map("campaign_id")
+  campaignVersionId String   @map("campaign_version_id")
+  provider          String   @db.VarChar(20)
+  adAccountExtId    String   @map("ad_account_ext_id") @db.VarChar(128)
+  objectType        String   @map("object_type") @db.VarChar(20) // CAMPAIGN | ADSET | IMAGE | VIDEO | CREATIVE | AD
+  externalId        String   @map("external_id") @db.VarChar(128)
+  idempotencyKey    String   @unique @map("idempotency_key") @db.VarChar(190)
+  configuredStatus  String?  @map("configured_status") @db.VarChar(40)
+  effectiveStatus   String?  @map("effective_status") @db.VarChar(40)
+  reviewFeedback    Json?    @map("review_feedback")
+  requestPayload    Json?    @map("request_payload")
+  isMock            Boolean  @default(false) @map("is_mock")
+  createdAt         DateTime @default(now()) @map("created_at")
+  updatedAt         DateTime @updatedAt @map("updated_at")
+
+  @@unique([provider, adAccountExtId, objectType, externalId])
+  @@index([campaignId])
+  @@map("external_campaign_objects")
+}
+
+model CampaignStatusHistory {
+  id         String   @id @default(cuid())
+  campaignId String   @map("campaign_id")
+  fromStatus String?  @map("from_status") @db.VarChar(30)
+  toStatus   String   @map("to_status") @db.VarChar(30)
+  actorType  String   @map("actor_type") @db.VarChar(20)
+  actorId    String?  @map("actor_id")
+  reason     String?  @db.Text
+  createdAt  DateTime @default(now()) @map("created_at")
+
+  campaign Campaign @relation(fields: [campaignId], references: [id], onDelete: Cascade)
+
+  @@index([campaignId, createdAt])
+  @@map("campaign_status_history")
+}
+
+model MetricsDaily {
+  id                String   @id @default(cuid())
+  organizationId    String   @map("organization_id")
+  campaignId        String   @map("campaign_id")
+  provider          String   @db.VarChar(20)
+  externalObjectId  String   @map("external_object_id") @db.VarChar(128)
+  date              DateTime @db.Date
+  currency          String   @db.VarChar(3)
+  spendMinor        BigInt   @default(0) @map("spend_minor")
+  impressions       BigInt   @default(0)
+  reach             BigInt   @default(0)
+  clicks            BigInt   @default(0)
+  leads             Int      @default(0)
+  conversations     Int      @default(0)
+  attributionWindow String   @default("default") @map("attribution_window") @db.VarChar(40)
+  isMock            Boolean  @default(false) @map("is_mock")
+  fetchedAt         DateTime @default(now()) @map("fetched_at")
+
+  @@unique([provider, externalObjectId, date, attributionWindow])
+  @@index([organizationId, date])
+  @@index([campaignId, date])
+  @@map("metrics_daily")
+}
+
+// ───────────── Carteira e ledger (dupla entrada, imutável) ─────────────
+
+model Wallet {
+  id                   String   @id @default(cuid())
+  organizationId       String   @unique @map("organization_id")
+  currency             String   @default("AOA") @db.VarChar(3)
+  cachedAvailableMinor BigInt   @default(0) @map("cached_available_minor")
+  cachedReservedMinor  BigInt   @default(0) @map("cached_reserved_minor")
+  version              Int      @default(0)
+  createdAt            DateTime @default(now()) @map("created_at")
+  updatedAt            DateTime @updatedAt @map("updated_at")
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+
+  @@map("wallets")
+}
+
+model LedgerAccount {
+  id        String   @id @default(cuid())
+  scopeKey  String   @map("scope_key") @db.VarChar(64) // organizationId ou "SYSTEM"
+  code      String   @db.VarChar(40)
+  currency  String   @db.VarChar(3)
+  createdAt DateTime @default(now()) @map("created_at")
+
+  lines LedgerLine[]
+
+  @@unique([scopeKey, code, currency])
+  @@map("ledger_accounts")
+}
+
+model LedgerEntry {
+  id             String   @id @default(cuid())
+  organizationId String?  @map("organization_id")
+  type           String   @db.VarChar(30) // TOPUP | RESERVE | CONSUME | RELEASE | ADJUSTMENT
+  idempotencyKey String   @unique @map("idempotency_key") @db.VarChar(190)
+  description    String   @db.VarChar(300)
+  referenceType  String?  @map("reference_type") @db.VarChar(40)
+  referenceId    String?  @map("reference_id") @db.VarChar(64)
+  createdById    String?  @map("created_by_id")
+  approvedById   String?  @map("approved_by_id")
+  createdAt      DateTime @default(now()) @map("created_at")
+
+  lines LedgerLine[]
+
+  @@index([organizationId, createdAt])
+  @@index([referenceType, referenceId])
+  @@map("ledger_entries")
+}
+
+model LedgerLine {
+  id          String   @id @default(cuid())
+  entryId     String   @map("entry_id")
+  accountId   String   @map("account_id")
+  amountMinor BigInt   @map("amount_minor") // débito > 0, crédito < 0; soma por lançamento = 0
+  currency    String   @db.VarChar(3)
+  createdAt   DateTime @default(now()) @map("created_at")
+
+  entry   LedgerEntry   @relation(fields: [entryId], references: [id], onDelete: Restrict)
+  account LedgerAccount @relation(fields: [accountId], references: [id], onDelete: Restrict)
+
+  @@index([accountId])
+  @@map("ledger_lines")
+}
+
+model Reservation {
+  id                String   @id @default(cuid())
+  organizationId    String   @map("organization_id")
+  campaignId        String   @map("campaign_id")
+  campaignVersionId String   @map("campaign_version_id")
+  amountMinor       BigInt   @map("amount_minor")
+  mediaMinor        BigInt   @map("media_minor")
+  feeMinor          BigInt   @map("fee_minor")
+  taxMinor          BigInt   @map("tax_minor")
+  consumedMinor     BigInt   @default(0) @map("consumed_minor")
+  releasedMinor     BigInt   @default(0) @map("released_minor")
+  status            String   @default("ACTIVE") @db.VarChar(20) // ACTIVE | CONSUMED | RELEASED | PARTIALLY_RELEASED
+  idempotencyKey    String   @unique @map("idempotency_key") @db.VarChar(190)
+  createdAt         DateTime @default(now()) @map("created_at")
+  updatedAt         DateTime @updatedAt @map("updated_at")
+
+  @@index([organizationId, status])
+  @@index([campaignId])
+  @@map("reservations")
+}
+
+model PaymentIntent {
+  id                    String    @id @default(cuid())
+  organizationId        String    @map("organization_id")
+  purpose               String    @db.VarChar(20) // TOPUP | CAMPAIGN
+  campaignId            String?   @map("campaign_id")
+  campaignVersionId     String?   @map("campaign_version_id")
+  amountMinor           BigInt    @map("amount_minor")
+  currency              String    @default("AOA") @db.VarChar(3)
+  method                String    @db.VarChar(10) // GPO | REF | UMM
+  provider              String    @db.VarChar(20) // APPYPAY | FAKE
+  environment           String    @db.VarChar(20) // sandbox | production | fake
+  status                String    @default("CREATED") @db.VarChar(20)
+  merchantTransactionId String    @unique @map("merchant_transaction_id") @db.VarChar(40)
+  providerChargeId      String?   @map("provider_charge_id") @db.VarChar(128)
+  referenceEntity       String?   @map("reference_entity") @db.VarChar(20)
+  referenceNumber       String?   @map("reference_number") @db.VarChar(40)
+  phoneMasked           String?   @map("phone_masked") @db.VarChar(20)
+  idempotencyKey        String    @map("idempotency_key") @db.VarChar(80)
+  expiresAt             DateTime? @map("expires_at")
+  confirmedAt           DateTime? @map("confirmed_at")
+  ledgerEntryId         String?   @map("ledger_entry_id")
+  lastError             String?   @map("last_error") @db.VarChar(500)
+  attempts              Int       @default(0)
+  nextPollAt            DateTime? @map("next_poll_at")
+  createdById           String    @map("created_by_id")
+  createdAt             DateTime  @default(now()) @map("created_at")
+  updatedAt             DateTime  @updatedAt @map("updated_at")
+
+  transactions PaymentTransaction[]
+
+  @@unique([organizationId, idempotencyKey])
+  @@unique([provider, providerChargeId])
+  @@index([status, nextPollAt])
+  @@index([organizationId, createdAt])
+  @@map("payment_intents")
+}
+
+model PaymentTransaction {
+  id                String   @id @default(cuid())
+  paymentIntentId   String   @map("payment_intent_id")
+  kind              String   @db.VarChar(20) // CREATE | STATUS_QUERY | WEBHOOK | RECONCILE
+  httpStatus        Int?     @map("http_status")
+  providerStatus    String?  @map("provider_status") @db.VarChar(40)
+  requestSanitized  Json?    @map("request_sanitized")
+  responseSanitized Json?    @map("response_sanitized")
+  error             String?  @db.VarChar(500)
+  createdAt         DateTime @default(now()) @map("created_at")
+
+  paymentIntent PaymentIntent @relation(fields: [paymentIntentId], references: [id], onDelete: Restrict)
+
+  @@index([paymentIntentId, createdAt])
+  @@map("payment_transactions")
+}
+
+model WebhookEvent {
+  id               String    @id @default(cuid())
+  provider         String    @db.VarChar(20)
+  dedupeKey        String    @map("dedupe_key") @db.VarChar(190)
+  status           String    @default("RECEIVED") @db.VarChar(20) // RECEIVED | PROCESSED | IGNORED | FAILED | MISMATCH
+  payloadSanitized Json      @map("payload_sanitized")
+  paymentIntentId  String?   @map("payment_intent_id")
+  error            String?   @db.VarChar(500)
+  receivedAt       DateTime  @default(now()) @map("received_at")
+  processedAt      DateTime? @map("processed_at")
+
+  @@unique([provider, dedupeKey])
+  @@index([status, receivedAt])
+  @@map("webhook_events")
+}
+
+model FxQuote {
+  id           String   @id @default(cuid())
+  currency     String   @db.VarChar(3)
+  rateScaled   BigInt   @map("rate_scaled") // AOA por 1 unidade da moeda × 1e6
+  source       String   @db.VarChar(120)
+  roundingRule String   @default("FLOOR_TO_MINOR") @map("rounding_rule") @db.VarChar(30)
+  validFrom    DateTime @map("valid_from")
+  validUntil   DateTime @map("valid_until")
+  createdById  String?  @map("created_by_id")
+  createdAt    DateTime @default(now()) @map("created_at")
+
+  @@index([currency, validFrom])
+  @@map("fx_quotes")
+}
+
+model FeeRule {
+  id             String   @id @default(cuid())
+  name           String   @db.VarChar(120)
+  version        Int      @unique
+  active         Boolean  @default(false)
+  feeBps         Int      @map("fee_bps")
+  fixedFeeMinor  BigInt   @map("fixed_fee_minor")
+  taxBps         Int      @map("tax_bps")
+  taxBase        String   @map("tax_base") @db.VarChar(10)
+  minDailyMinor  BigInt   @map("min_daily_minor")
+  maxDailyMinor  BigInt   @map("max_daily_minor")
+  maxDays        Int      @map("max_days")
+  illustrative   Boolean  @default(false)
+  createdById    String?  @map("created_by_id")
+  createdAt      DateTime @default(now()) @map("created_at")
+
+  @@index([active])
+  @@map("fee_rules")
+}
+
+model Receipt {
+  id              String   @id @default(cuid())
+  organizationId  String   @map("organization_id")
+  paymentIntentId String   @unique @map("payment_intent_id")
+  number          String   @unique @db.VarChar(40)
+  type            String   @default("RECIBO_NAO_FISCAL") @db.VarChar(30)
+  amountMinor     BigInt   @map("amount_minor")
+  data            Json
+  issuedAt        DateTime @default(now()) @map("issued_at")
+
+  @@index([organizationId, issuedAt])
+  @@map("invoices_or_receipts")
+}
+
+// ───────────── Planos, notificações, leads, suporte ─────────────
+
+model Plan {
+  id           String   @id @default(cuid())
+  key          String   @unique @db.VarChar(40)
+  name         String   @db.VarChar(120)
+  priceMinor   BigInt?  @map("price_minor")
+  aiCredits    Int      @default(0) @map("ai_credits")
+  illustrative Boolean  @default(true)
+  active       Boolean  @default(true)
+  createdAt    DateTime @default(now()) @map("created_at")
+
+  @@map("plans")
+}
+
+model Subscription {
+  id             String    @id @default(cuid())
+  organizationId String    @map("organization_id")
+  planId         String    @map("plan_id")
+  status         String    @db.VarChar(20)
+  startedAt      DateTime  @default(now()) @map("started_at")
+  endsAt         DateTime? @map("ends_at")
+
+  @@index([organizationId, status])
+  @@map("subscriptions")
+}
+
+model Notification {
+  id             String    @id @default(cuid())
+  organizationId String?   @map("organization_id")
+  userId         String?   @map("user_id")
+  audience       String    @default("CLIENT") @db.VarChar(20) // CLIENT | ADMIN
+  type           String    @db.VarChar(40)
+  title          String    @db.VarChar(200)
+  body           String    @db.Text
+  link           String?   @db.VarChar(300)
+  emailStatus    String    @default("NOT_SENT") @map("email_status") @db.VarChar(20) // NOT_SENT | QUEUED | SENT | DISABLED | FAILED
+  readAt         DateTime? @map("read_at")
+  createdAt      DateTime  @default(now()) @map("created_at")
+
+  @@index([organizationId, createdAt])
+  @@index([audience, createdAt])
+  @@map("notifications")
+}
+
+model Lead {
+  id             String   @id @default(cuid())
+  organizationId String   @map("organization_id")
+  campaignId     String?  @map("campaign_id")
+  provider       String   @db.VarChar(20)
+  externalId     String   @map("external_id") @db.VarChar(128)
+  dataEnc        String   @map("data_enc") @db.Text
+  createdAt      DateTime @default(now()) @map("created_at")
+
+  @@unique([provider, externalId])
+  @@index([organizationId, createdAt])
+  @@map("leads")
+}
+
+model SupportTicket {
+  id             String   @id @default(cuid())
+  organizationId String   @map("organization_id")
+  createdById    String   @map("created_by_id")
+  subject        String   @db.VarChar(200)
+  body           String   @db.Text
+  status         String   @default("OPEN") @db.VarChar(20)
+  createdAt      DateTime @default(now()) @map("created_at")
+  updatedAt      DateTime @updatedAt @map("updated_at")
+
+  @@index([organizationId, status])
+  @@map("support_tickets")
+}
+
+// ───────────── Publicação, outbox, auditoria, definições ─────────────
+
+model PublicationJob {
+  id                String    @id @default(cuid())
+  campaignId        String    @map("campaign_id")
+  approvalId        String    @unique @map("approval_id")
+  campaignVersionId String    @map("campaign_version_id")
+  status            String    @default("PENDING") @db.VarChar(30) // PENDING | RUNNING | SUCCEEDED | FAILED_RETRYABLE | NEEDS_INTERVENTION | CANCELLED
+  step              String?   @db.VarChar(30)
+  attempts          Int       @default(0)
+  lastError         String?   @map("last_error") @db.Text
+  lockedBy          String?   @map("locked_by") @db.VarChar(80)
+  lockedAt          DateTime? @map("locked_at")
+  nextRunAt         DateTime  @default(now()) @map("next_run_at")
+  completedAt       DateTime? @map("completed_at")
+  createdAt         DateTime  @default(now()) @map("created_at")
+  updatedAt         DateTime  @updatedAt @map("updated_at")
+
+  @@index([status, nextRunAt])
+  @@map("publication_jobs")
+}
+
+model OutboxEvent {
+  id           String    @id @default(cuid())
+  topic        String    @db.VarChar(60)
+  dedupeKey    String    @unique @map("dedupe_key") @db.VarChar(190)
+  payload      Json
+  status       String    @default("PENDING") @db.VarChar(20) // PENDING | DISPATCHED | FAILED
+  attempts     Int       @default(0)
+  availableAt  DateTime  @default(now()) @map("available_at")
+  dispatchedAt DateTime? @map("dispatched_at")
+  lastError    String?   @map("last_error") @db.VarChar(500)
+  createdAt    DateTime  @default(now()) @map("created_at")
+
+  @@index([status, availableAt])
+  @@map("outbox_events")
+}
+
+model AuditLog {
+  id             String   @id @default(cuid())
+  actorType      String   @map("actor_type") @db.VarChar(20) // USER | ADMIN | SYSTEM | WORKER | WEBHOOK
+  actorUserId    String?  @map("actor_user_id")
+  organizationId String?  @map("organization_id")
+  action         String   @db.VarChar(80)
+  targetType     String?  @map("target_type") @db.VarChar(40)
+  targetId       String?  @map("target_id") @db.VarChar(64)
+  data           Json?
+  ip             String?  @db.VarChar(64)
+  createdAt      DateTime @default(now()) @map("created_at")
+
+  @@index([organizationId, createdAt])
+  @@index([action, createdAt])
+  @@index([targetType, targetId])
+  @@map("audit_logs")
+}
+
+model PlatformSetting {
+  key         String   @id @db.VarChar(80)
+  value       Json
+  updatedById String?  @map("updated_by_id")
+  updatedAt   DateTime @updatedAt @map("updated_at")
+
+  @@map("platform_settings")
+}
