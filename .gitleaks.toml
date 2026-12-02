@@ -1,0 +1,12 @@
+# Configuração do gitleaks: regras por defeito + excepção mínima para fixtures de teste.
+# As duas palavras-passe abaixo são fictícias e usadas apenas por utilizadores criados nas BD de teste
+# (pm2_test / pm2_e2e_test). A excepção é só para estes valores literais exactos — nenhum caminho é
+# excluído, pelo que qualquer outro segredo (incluindo em tests/) continua a falhar o CI.
+# Nota: no gitleaks 8.24 a secção global [allowlist] combina critérios com OU, por isso não se usa `paths`.
+[extend]
+useDefault = true
+
+[allowlist]
+description = "Palavras-passe fictícias das fixtures de teste (não são credenciais)"
+regexTarget = "secret"
+regexes = ['''^(SenhaForte123|NovaSenha4567)$''']
