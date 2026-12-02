@@ -1,0 +1,21 @@
+{
+  "name": "@pm2/worker",
+  "version": "0.1.0",
+  "private": true,
+  "main": "dist/main.js",
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "start": "node dist/main.js",
+    "dev": "tsc -p tsconfig.json && node --env-file=../../.env dist/main.js"
+  },
+  "dependencies": {
+    "@pm2/config": "0.1.0",
+    "@pm2/contracts": "0.1.0",
+    "@pm2/database": "0.1.0",
+    "@pm2/domain": "0.1.0",
+    "@pm2/integrations": "0.1.0",
+    "bullmq": "5.81.6",
+    "ioredis": "5.11.1"
+  }
+}

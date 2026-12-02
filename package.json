@@ -1,0 +1,52 @@
+{
+  "name": "pm2.0",
+  "private": true,
+  "version": "0.1.0",
+  "description": "PM2.0 — Puro Marketing 2.0: publicidade em dois passos para empresas angolanas",
+  "workspaces": [
+    "packages/config",
+    "packages/contracts",
+    "packages/database",
+    "packages/integrations",
+    "packages/domain",
+    "apps/api",
+    "apps/worker",
+    "apps/web"
+  ],
+  "engines": {
+    "node": ">=22.12 <23 || >=24"
+  },
+  "scripts": {
+    "build:packages": "npm run build -w packages/config -w packages/contracts -w packages/database -w packages/integrations -w packages/domain",
+    "build": "npm run build:packages && npm run build -w apps/api -w apps/worker -w apps/web",
+    "typecheck": "npm run build:packages && npm run typecheck --workspaces --if-present",
+    "lint": "eslint .",
+    "format": "prettier --write .",
+    "format:check": "prettier --check .",
+    "db:generate": "npm run generate -w packages/database",
+    "db:migrate": "npm run migrate:dev -w packages/database",
+    "db:deploy": "npm run migrate:deploy -w packages/database",
+    "db:seed": "npm run seed -w packages/database",
+    "test": "npm run test:unit && npm run test:integration",
+    "test:unit": "vitest run --project unit",
+    "test:integration": "node scripts/guard-test-db.mjs && vitest run --project integration",
+    "test:e2e": "playwright test --trace off",
+    "dev:api": "npm run dev -w apps/api",
+    "dev:worker": "npm run dev -w apps/worker",
+    "dev:web": "npm run dev -w apps/web",
+    "secrets:scan": "node scripts/secret-scan.mjs",
+    "env:check": "node scripts/check-env-example.mjs"
+  },
+  "devDependencies": {
+    "@eslint/js": "9.39.5",
+    "@playwright/test": "1.65.2",
+    "@swc/core": "1.16.22",
+    "@types/node": "22.20.7",
+    "eslint": "9.39.5",
+    "prettier": "3.10.1",
+    "typescript": "5.9.3",
+    "typescript-eslint": "8.74.0",
+    "unplugin-swc": "2.0.0",
+    "vitest": "3.2.7"
+  }
+}
