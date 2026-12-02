@@ -1,3 +1,4 @@
+import { z } from 'zod';
 import { createHash } from 'crypto';
 import {
   Actor,
@@ -218,7 +219,12 @@ const submitDraftSchema = campaignDraftSchema.required({
 export function validateForSubmit(d: CampaignDraft): CampaignDraft {
   const r = submitDraftSchema.safeParse(d);
   if (!r.success)
-    throw new DomainError('DRAFT_INCOMPLETE', 'Campanha incompleta', 422, r.error.flatten().fieldErrors);
+    throw new DomainError(
+      'DRAFT_INCOMPLETE',
+      'Campanha incompleta',
+      422,
+      z.flattenError(r.error).fieldErrors,
+    );
   const v = r.data;
   if (!isCompatible(v.provider ?? 'META', v.objective as Objective, v.destination!, v.format!)) {
     throw new DomainError(

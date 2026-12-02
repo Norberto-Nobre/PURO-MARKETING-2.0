@@ -29,7 +29,7 @@ export const registerSchema = z.object({
   email: z.string().trim().toLowerCase().email('E-mail inválido').max(190),
   password,
   organizationName: z.string().trim().min(2).max(160),
-  acceptTerms: z.literal(true, { errorMap: () => ({ message: 'É necessário aceitar os termos' }) }),
+  acceptTerms: z.literal(true, { error: 'É necessário aceitar os termos' }),
 });
 export type RegisterInput = z.infer<typeof registerSchema>;
 
@@ -126,7 +126,7 @@ export const campaignStep2Schema = z.object({
 });
 export type CampaignStep2 = z.infer<typeof campaignStep2Schema>;
 
-export const campaignDraftSchema = campaignStep1Schema.merge(campaignStep2Schema);
+export const campaignDraftSchema = campaignStep1Schema.extend(campaignStep2Schema.shape);
 export type CampaignDraft = z.infer<typeof campaignDraftSchema>;
 
 export const quoteRequestSchema = z.object({
@@ -137,7 +137,7 @@ export const quoteRequestSchema = z.object({
 });
 
 export const submitCampaignSchema = z.object({
-  acceptTerms: z.literal(true, { errorMap: () => ({ message: 'Confirme os termos e o resumo' }) }),
+  acceptTerms: z.literal(true, { error: 'Confirme os termos e o resumo' }),
   /** Versão do orçamento apresentada ao cliente — o servidor recalcula e rejeita divergências. */
   expectedTotalMinor: z.number().int().positive(),
   paymentMethod: z.enum(PaymentMethods).optional(),
@@ -213,7 +213,7 @@ export const audienceTemplateUpsertSchema = z.object({
   geoRadiusKm: z.number().int().min(1).max(80).optional().nullable(),
   regulated: z.string().max(40),
   /** Parâmetros técnicos por fornecedor (validados por API antes de publicar; nunca IDs inventados). */
-  providerRules: z.record(z.unknown()).default({}),
+  providerRules: z.record(z.string(), z.unknown()).default({}),
 });
 
 export const killSwitchSchema = z.object({
