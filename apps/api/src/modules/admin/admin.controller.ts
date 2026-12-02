@@ -18,6 +18,7 @@ import { n } from '@pm2/database';
 import {
   AdapterFactory,
   DomainError,
+  StorageDriver,
   adjust,
   approveCampaign,
   audit,
@@ -39,7 +40,7 @@ import {
 import { PaymentProvider } from '@pm2/integrations';
 import { AuthUser, CurrentUser, RequirePermissions } from '../../common/context';
 import { PrismaService } from '../../common/prisma.service';
-import { ADAPTERS, APP_CONFIG, PAYMENT_PROVIDER } from '../../common/tokens';
+import { ADAPTERS, APP_CONFIG, PAYMENT_PROVIDER, STORAGE } from '../../common/tokens';
 import { Z } from '../../common/zod.pipe';
 import { integrationStatus } from '../integrations/integrations.controller';
 
@@ -53,6 +54,7 @@ export class AdminController {
     @Inject(APP_CONFIG) private readonly cfg: AppConfig,
     @Inject(ADAPTERS) private readonly adapters: AdapterFactory,
     @Inject(PAYMENT_PROVIDER) private readonly provider: PaymentProvider,
+    @Inject(STORAGE) private readonly storage: StorageDriver,
   ) {}
 
   // ───────── Dashboard executivo ─────────
@@ -320,12 +322,11 @@ export class AdminController {
   async creativeFile(@Param('id') id: string, @Res() res: Response) {
     const c = await this.db.creative.findUnique({ where: { id } });
     if (!c) throw new DomainError('NOT_FOUND', 'Criativo não encontrado', 404);
-    const { buildStorage } = await import('@pm2/domain');
-    const s = buildStorage(this.cfg);
-    if (s.signedUrl) return res.redirect(302, await s.signedUrl(c.storageKey, 300));
+    if (this.storage.signedUrl) return res.redirect(302, await this.storage.signedUrl(c.storageKey, 300));
     res.setHeader('Content-Type', c.mime);
     res.setHeader('X-Content-Type-Options', 'nosniff');
-    res.end(await s.get(c.storageKey));
+    res.setHeader('Cache-Control', 'private, max-age=300');
+    res.end(await this.storage.get(c.storageKey));
   }
 
   @RequirePermissions('campaign.approve')

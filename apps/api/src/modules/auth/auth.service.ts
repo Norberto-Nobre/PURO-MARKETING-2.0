@@ -12,7 +12,7 @@ import {
   otpauthUrl,
   randomToken,
   sha256,
-  verifyTotp,
+  verifyTotpStep,
 } from '@pm2/domain';
 import { MailerService } from '../../common/mailer.service';
 import { PrismaService } from '../../common/prisma.service';
@@ -143,9 +143,7 @@ export class AuthService {
     let mfaVerified = false;
     if (user.mfaEnabledAt && user.mfaSecretEnc) {
       if (!mfaCode) throw new DomainError('MFA_REQUIRED', 'Introduza o código de dois factores', 401);
-      const secret = decryptSecret(this.requireRing(), user.mfaSecretEnc, `mfa:${user.id}`);
-      if (!verifyTotp(secret, mfaCode))
-        throw new DomainError('MFA_INVALID', 'Código de dois factores inválido', 401);
+      await this.consumeTotp(user.id, user.mfaSecretEnc, user.mfaLastStep, mfaCode, 401);
       mfaVerified = true;
     }
     const token = randomToken();
@@ -155,6 +153,7 @@ export class AuthService {
         userId: user.id,
         activeOrganizationId: user.memberships[0]?.organizationId ?? null,
         mfaVerified,
+        mfaVerifiedAt: mfaVerified ? new Date() : null,
         ip: meta.ip,
         userAgent: meta.ua?.slice(0, 300),
         expiresAt: new Date(Date.now() + SESSION_TTL_MS),
@@ -190,6 +189,11 @@ export class AuthService {
     const user = await this.db.user.findUnique({ where: { email } });
     if (!user || user.deletedAt) return; // resposta neutra
     const token = randomToken();
+    // Só a ligação mais recente fica válida.
+    await this.db.userToken.updateMany({
+      where: { userId: user.id, type: 'PASSWORD_RESET', usedAt: null },
+      data: { usedAt: new Date() },
+    });
     await this.db.userToken.create({
       data: {
         userId: user.id,
@@ -227,6 +231,29 @@ export class AuthService {
     });
   }
 
+  /**
+   * Valida um código TOTP e regista o passo usado de forma atómica: o mesmo código não pode ser reutilizado
+   * (nem em pedidos concorrentes, graças ao UPDATE condicional).
+   */
+  private async consumeTotp(
+    userId: string,
+    secretEnc: string,
+    lastStep: bigint | null,
+    code: string,
+    status: 400 | 401,
+  ) {
+    const secret = decryptSecret(this.requireRing(), secretEnc, `mfa:${userId}`);
+    const step = verifyTotpStep(secret, code, Date.now(), lastStep === null ? null : Number(lastStep));
+    if (step === null)
+      throw new DomainError('MFA_INVALID', 'Código de dois factores inválido ou já utilizado', status);
+    const claimed = await this.db.user.updateMany({
+      where: { id: userId, OR: [{ mfaLastStep: null }, { mfaLastStep: { lt: BigInt(step) } }] },
+      data: { mfaLastStep: BigInt(step) },
+    });
+    if (claimed.count === 0)
+      throw new DomainError('MFA_INVALID', 'Código de dois factores já utilizado', status);
+  }
+
   private requireRing(): KeyRing {
     if (!this.ring) throw new DomainError('CONFIG', 'TOKEN_ENCRYPTION_KEY não configurada', 503);
     return this.ring;
@@ -246,10 +273,12 @@ export class AuthService {
   async mfaEnable(userId: string, sessionId: string, code: string) {
     const u = await this.db.user.findUniqueOrThrow({ where: { id: userId } });
     if (!u.mfaSecretEnc) throw new DomainError('MFA_SETUP_FIRST', 'Inicie a configuração primeiro', 409);
-    const secret = decryptSecret(this.requireRing(), u.mfaSecretEnc, `mfa:${userId}`);
-    if (!verifyTotp(secret, code)) throw new DomainError('MFA_INVALID', 'Código inválido', 400);
+    await this.consumeTotp(userId, u.mfaSecretEnc, u.mfaLastStep, code, 400);
     await this.db.user.update({ where: { id: userId }, data: { mfaEnabledAt: new Date() } });
-    await this.db.session.update({ where: { id: sessionId }, data: { mfaVerified: true } });
+    await this.db.session.update({
+      where: { id: sessionId },
+      data: { mfaVerified: true, mfaVerifiedAt: new Date() },
+    });
     await this.db.auditLog.create({
       data: { actorType: 'USER', actorUserId: userId, action: 'auth.mfa_enabled' },
     });
@@ -258,8 +287,10 @@ export class AuthService {
   async mfaVerify(userId: string, sessionId: string, code: string) {
     const u = await this.db.user.findUniqueOrThrow({ where: { id: userId } });
     if (!u.mfaEnabledAt || !u.mfaSecretEnc) throw new DomainError('MFA_NOT_ENABLED', 'MFA não activo', 409);
-    if (!verifyTotp(decryptSecret(this.requireRing(), u.mfaSecretEnc, `mfa:${userId}`), code))
-      throw new DomainError('MFA_INVALID', 'Código inválido', 400);
-    await this.db.session.update({ where: { id: sessionId }, data: { mfaVerified: true } });
+    await this.consumeTotp(userId, u.mfaSecretEnc, u.mfaLastStep, code, 400);
+    await this.db.session.update({
+      where: { id: sessionId },
+      data: { mfaVerified: true, mfaVerifiedAt: new Date() },
+    });
   }
 }

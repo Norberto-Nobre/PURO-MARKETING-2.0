@@ -213,7 +213,7 @@ export function CampaignWizard({ campaignId: initialId }: { campaignId?: string 
       return setSubmitErr('Escolha o método de pagamento para o valor em falta.');
     if (
       due > 0 &&
-      (d.paymentMethod === 'GPO' || d.paymentMethod === 'UMM') &&
+      d.paymentMethod === 'GPO' &&
       !/^(\+?244[\s-]?)?9\d{8}$/.test((d.phoneNumber ?? '').replace(/\s/g, ''))
     )
       return setSubmitErr('Indique o número de telemóvel para o pagamento.');
@@ -829,14 +829,18 @@ export function CampaignWizard({ campaignId: initialId }: { campaignId?: string 
                     onChange={(e) => update({ scheduleMode: e.target.value })}
                   >
                     <option value="AUTO">Automático (recomendado)</option>
-                    <option value="BUSINESS_HOURS">
-                      Horário comercial (quando suportado pela plataforma)
+                    <option value="BUSINESS_HOURS" disabled>
+                      Horário comercial — ainda indisponível
                     </option>
                     <option value="CUSTOM" disabled>
                       Horário específico — indisponível
                     </option>
                   </Select>
                 </Field>
+                <p className="text-xs text-slate-500">
+                  Nesta versão os anúncios são veiculados no horário automático da plataforma. A programação
+                  por horário comercial será activada após homologação.
+                </p>
               </CardBody>
             </Card>
             <Card>
@@ -1015,7 +1019,7 @@ export function CampaignWizard({ campaignId: initialId }: { campaignId?: string 
                         Pagamentos indisponíveis de momento. Carregue saldo mais tarde.
                       </Alert>
                     )}
-                    {(d.paymentMethod === 'GPO' || d.paymentMethod === 'UMM') && (
+                    {d.paymentMethod === 'GPO' && (
                       <Field label="Telemóvel do pagador" htmlFor="phone">
                         <Input
                           id="phone"

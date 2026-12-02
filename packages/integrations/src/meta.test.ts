@@ -211,3 +211,139 @@ describe('MockMetaAdapter', () => {
     expect((await g.validate())[0].blocking).toBe(true);
   });
 });
+
+describe('MetaAdsAdapter — conformidade com a documentação oficial (verificada 2026-12-02)', () => {
+  function capture(responses: (u: URL, init?: RequestInit) => any) {
+    const posts: { path: string; body: Record<string, string> }[] = [];
+    const f = vi.fn(async (url: string, init?: RequestInit) => {
+      const u = new URL(url);
+      if (init?.method === 'POST') {
+        const body: Record<string, string> = {};
+        if (init.body instanceof URLSearchParams) init.body.forEach((v, k) => (body[k] = v));
+        posts.push({ path: u.pathname, body });
+      }
+      return new Response(JSON.stringify(responses(u, init)));
+    });
+    return { f, posts };
+  }
+  const base = (u: URL, init?: RequestInit) => {
+    if (init?.method === 'POST' && u.pathname.endsWith('/adimages')) return { images: { a: { hash: 'H' } } };
+    if (init?.method === 'POST' && u.pathname.endsWith('/advideos')) return { id: 'vid1' };
+    if (init?.method === 'POST') return { id: 'x' + Math.random().toString(36).slice(2, 6) };
+    if (u.pathname.endsWith('/vid1')) return { picture: 'https://scontent.example/thumb.jpg' };
+    return { data: [] };
+  };
+
+  it('click-to-WhatsApp: link oficial sem telefone, CTA WHATSAPP_MESSAGE e promoted_object com page_id + whatsapp_phone_number', async () => {
+    const { f, posts } = capture(base);
+    const a = new MetaAdsAdapter(
+      new GraphClient({ version: 'v99.0', accessToken: 't', fetchImpl: f as any }),
+    );
+    await a.publishPaused(ctx, memStore());
+    const adset = posts.find((p) => p.path.endsWith('/adsets'))!;
+    expect(JSON.parse(adset.body.promoted_object)).toEqual({
+      page_id: 'page_1',
+      whatsapp_phone_number: '244923000000',
+    });
+    const creative = JSON.parse(posts.find((p) => p.path.endsWith('/adcreatives'))!.body.object_story_spec);
+    expect(creative.link_data.link).toBe('https://api.whatsapp.com/send');
+    expect(creative.link_data.call_to_action).toEqual({
+      type: 'WHATSAPP_MESSAGE',
+      value: { app_destination: 'WHATSAPP' },
+    });
+    expect(creative.instagram_user_id).toBe('ig_1');
+  });
+
+  it('categoria especial: CREDIT própria e special_ad_category_country=[AO]; sem categoria não envia país', async () => {
+    const { f, posts } = capture(base);
+    const a = new MetaAdsAdapter(
+      new GraphClient({ version: 'v99.0', accessToken: 't', fetchImpl: f as any }),
+    );
+    await a.publishPaused({ ...ctx, campaignVersionId: 'v-credit', regulated: 'CREDIT' }, memStore());
+    const camp = posts.find((p) => p.path.endsWith('/campaigns'))!;
+    expect(JSON.parse(camp.body.special_ad_categories)).toEqual(['CREDIT']);
+    expect(JSON.parse(camp.body.special_ad_category_country)).toEqual(['AO']);
+    posts.length = 0;
+    await a.publishPaused({ ...ctx, campaignVersionId: 'v-none' }, memStore());
+    expect(
+      posts.find((p) => p.path.endsWith('/campaigns'))!.body.special_ad_category_country,
+    ).toBeUndefined();
+  });
+
+  it('vídeo: criativo inclui image_url (miniatura) com video_id, como no exemplo oficial', async () => {
+    const { f, posts } = capture(base);
+    const a = new MetaAdsAdapter(
+      new GraphClient({ version: 'v99.0', accessToken: 't', fetchImpl: f as any }),
+    );
+    await a.publishPaused(
+      {
+        ...ctx,
+        campaignVersionId: 'v-video',
+        format: 'VIDEO',
+        media: { type: 'VIDEO', bytes: async () => Buffer.alloc(16), filename: 'v.mp4', mime: 'video/mp4' },
+      },
+      memStore(),
+    );
+    const spec = JSON.parse(posts.find((p) => p.path.endsWith('/adcreatives'))!.body.object_story_spec);
+    expect(spec.video_data).toMatchObject({
+      video_id: 'vid1',
+      image_url: 'https://scontent.example/thumb.jpg',
+    });
+  });
+
+  it('validação recusa moeda não suportada (AOA) e conta não activa', async () => {
+    const f = vi.fn(async (url: string) => {
+      const u = new URL(url);
+      if (u.pathname.endsWith('/act_123'))
+        return new Response(JSON.stringify({ account_status: 2, currency: 'AOA' }));
+      return new Response(JSON.stringify({ id: 'page_1' }));
+    });
+    const a = new MetaAdsAdapter(
+      new GraphClient({ version: 'v99.0', accessToken: 't', fetchImpl: f as any }),
+    );
+    const issues = await a.validate({ ...ctx, accountCurrency: 'AOA' });
+    expect(issues.map((i) => i.code)).toEqual(
+      expect.arrayContaining(['CURRENCY_UNSUPPORTED', 'ACCOUNT_STATUS']),
+    );
+  });
+
+  it('Insights: gasto convertido com o offset oficial (USD cêntimos, JPY unidades) e paginação por cursor', async () => {
+    let calls = 0;
+    const f = vi.fn(async (url: string) => {
+      const u = new URL(url);
+      calls++;
+      if (!u.searchParams.get('after'))
+        return new Response(
+          JSON.stringify({
+            data: [
+              {
+                date_start: '2027-01-10',
+                spend: '9.98',
+                account_currency: 'USD',
+                impressions: '100',
+                actions: [{ action_type: 'lead', value: '2' }],
+              },
+            ],
+            paging: { cursors: { after: 'C2' }, next: 'https://next' },
+          }),
+        );
+      return new Response(
+        JSON.stringify({
+          data: [{ date_start: '2027-01-11', spend: '1554', account_currency: 'JPY' }],
+          paging: { cursors: { after: 'C3' } },
+        }),
+      );
+    });
+    const a = new MetaAdsAdapter(
+      new GraphClient({ version: 'v99.0', accessToken: 't', fetchImpl: f as any }),
+    );
+    const rows = await a.fetchInsights(
+      [{ objectType: 'CAMPAIGN', externalId: 'c1', idempotencyKey: 'k' }],
+      '2027-01-10',
+      '2027-01-11',
+    );
+    expect(rows.map((r) => r.spendMinor)).toEqual([998, 1554]);
+    expect(rows[0].leads).toBe(2);
+    expect(calls).toBe(2);
+  });
+});

@@ -5,7 +5,7 @@ import { z } from 'zod';
 import Redis from 'ioredis';
 import { AppConfig } from '@pm2/config';
 import { n } from '@pm2/database';
-import { DomainError, PrismaFakeChargeStore } from '@pm2/domain';
+import { DomainError } from '@pm2/domain';
 import { FakePaymentProvider, PaymentProvider } from '@pm2/integrations';
 import {
   AuthUser,
@@ -338,5 +338,3 @@ export class DevController {
     return { ok: true, note: 'Simulação FAKE — envie agora o webhook ou aguarde o polling.' };
   }
 }
-
-export { PrismaFakeChargeStore };

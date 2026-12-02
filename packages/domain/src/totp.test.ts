@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { base32Decode, base32Encode, totp, verifyTotp } from './totp';
+import { base32Decode, base32Encode, totp, verifyTotp, verifyTotpStep } from './totp';
 import { decryptSecret, encryptSecret, keyRingFromEnv, needsRotation } from './crypto';
 import { sniffMedia, assertSafeImportUrl, imageSize } from './storage';
 import { buildAudiencePayload } from './audience';
@@ -19,22 +19,44 @@ describe('TOTP RFC 6238', () => {
   });
 });
 
+describe('TOTP anti-replay', () => {
+  it('o mesmo código não é aceite duas vezes', () => {
+    const s = base32Encode(Buffer.from('12345678901234567890'));
+    const t = 1_000_000_000_000;
+    const step = verifyTotpStep(s, totp(s, t), t);
+    expect(step).toBe(Math.floor(t / 30000));
+    expect(verifyTotpStep(s, totp(s, t), t, step)).toBeNull();
+    expect(verifyTotpStep(s, totp(s, t + 30_000), t + 30_000, step)).toBe(step! + 1);
+  });
+});
+
 describe('cifra AES-GCM', () => {
   const k1 = Buffer.alloc(32, 1).toString('base64');
   const k2 = Buffer.alloc(32, 2).toString('base64');
-  it('cifra/decifra com contexto e rotação', () => {
+  it('cifra/decifra com contexto e rotação real (antiga passa a anterior)', () => {
     const ringOld = keyRingFromEnv(k1);
     const enc = encryptSecret(ringOld, 'token-secreto', 'oauth:a1');
     expect(enc).not.toContain('token-secreto');
     expect(decryptSecret(ringOld, enc, 'oauth:a1')).toBe('token-secreto');
     expect(() => decryptSecret(ringOld, enc, 'oauth:OUTRO')).toThrow();
-    // nova chave como actual, antiga como anterior (versões 2 e 1)
-    const ringNew = {
-      current: { version: 3, key: Buffer.from(k2, 'base64') },
-      previous: { version: 2, key: Buffer.from(k1, 'base64') },
-    };
+    // rotação: nova chave actual, antiga em TOKEN_ENCRYPTION_KEY_PREVIOUS
+    const ringNew = keyRingFromEnv(k2, k1);
     expect(decryptSecret(ringNew, enc, 'oauth:a1')).toBe('token-secreto');
     expect(needsRotation(ringNew, enc)).toBe(true);
+    const re = encryptSecret(ringNew, 'token-secreto', 'oauth:a1');
+    expect(needsRotation(ringNew, re)).toBe(false);
+    // depois de retirar a anterior, registos antigos falham de forma explícita
+    expect(() => decryptSecret(keyRingFromEnv(k2), enc, 'oauth:a1')).toThrow(/indisponível/);
+  });
+  it('lê o formato antigo v2.', () => {
+    const { createCipheriv, randomBytes } = require('crypto');
+    const key = Buffer.from(k1, 'base64');
+    const iv = randomBytes(12);
+    const c = createCipheriv('aes-256-gcm', key, iv);
+    c.setAAD(Buffer.from('mfa:u1'));
+    const ct = Buffer.concat([c.update('SEGREDO', 'utf8'), c.final()]);
+    const legacy = `v2.${iv.toString('base64')}.${c.getAuthTag().toString('base64')}.${ct.toString('base64')}`;
+    expect(decryptSecret(keyRingFromEnv(k2, k1), legacy, 'mfa:u1')).toBe('SEGREDO');
   });
   it('recusa chave com tamanho errado', () => expect(() => keyRingFromEnv('abc')).toThrow());
 });

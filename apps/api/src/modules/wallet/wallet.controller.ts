@@ -15,7 +15,7 @@ import { AuthUser, CurrentOrg, CurrentUser, OrgContext, RequireOrg } from '../..
 import { PrismaService } from '../../common/prisma.service';
 import { PAYMENT_PROVIDER } from '../../common/tokens';
 import { Z } from '../../common/zod.pipe';
-import { serializeIntent } from '../campaigns/campaigns.controller';
+import { serializeIntent } from '../../common/serializers';
 
 const TYPE_LABEL: Record<string, string> = {
   TOPUP: 'Carregamento',

@@ -3,9 +3,13 @@ import {
   AppyPayClient,
   FakePaymentProvider,
   MemoryFakeChargeStore,
+  appyPayOutcome,
   extractWebhookIdentifiers,
   generateMerchantTransactionId,
+  generateReferenceNumber,
+  luandaLocalDateTime,
   normalizeProviderStatus,
+  sanitizeChargeDescription,
   verifyCallbackToken,
 } from './appypay';
 import { IntegrationError, sanitize } from './http';
@@ -51,36 +55,100 @@ describe('AppyPayClient (contrato, fetch simulado)', () => {
     expect(fetchMock).toHaveBeenCalledTimes(2);
   });
 
-  it('createCharge envia payload GPO com montante em Kz e telefone normalizado', async () => {
+  it('createCharge GPO: payload conforme doc. oficial (amount number, paymentInfo.phoneNumber, description sem especiais)', async () => {
     let sent: any;
     const fetchMock = vi.fn(async (url: string, init?: RequestInit) => {
-      if (url === cfg.tokenUrl) return json(200, { access_token: 't', expires_in: 3600 });
+      if (url === cfg.tokenUrl) return json(200, { access_token: 't', expires_in: '3599' });
       expect(url).toBe('https://api.example.test/v2.0/charges');
       expect((init!.headers as any).Authorization).toBe('Bearer t');
+      expect((init!.headers as any).Accept).toBe('application/json');
       sent = JSON.parse(init!.body as string);
+      // resposta oficial de aceitação: status "Success" com code 101 = aceite para processamento
       return json(200, {
-        id: 'ch_1',
-        merchantTransactionId: sent.merchantTransactionId,
-        responseStatus: { status: 'Pending', successful: true },
+        id: '50625c7f-894b-410b-9ee8-6ef958a534d9',
+        responseStatus: {
+          successful: true,
+          status: 'Success',
+          code: 101,
+          message: 'The request has been accepted for processing.',
+          source: 'GPO',
+        },
       });
     });
     const c = new AppyPayClient(cfg, fetchMock as any);
     const r = await c.createCharge({
-      merchantTransactionId: 'PMABC',
-      amountMinor: 948500,
+      merchantTransactionId: 'PMABC123456789X',
+      amountMinor: 1090775,
       currency: 'AOA',
       method: 'GPO',
-      description: 'Teste',
+      description: 'PM2.0 campanha #1 — Kz',
       phoneNumber: '+244 923 000 000',
     });
-    expect(sent).toMatchObject({
-      amount: '9485.00',
+    expect(sent).toEqual({
+      amount: 10907.75,
       currency: 'AOA',
+      description: 'PM2 0 campanha 1 Kz',
+      merchantTransactionId: 'PMABC123456789X',
       paymentMethod: 'GPO_KEY_X',
       paymentInfo: { phoneNumber: '923000000' },
     });
+    expect(typeof sent.amount).toBe('number');
+    expect(r.status).toBe('PENDING'); // aceite ≠ pago
+    expect(r.providerChargeId).toBe('50625c7f-894b-410b-9ee8-6ef958a534d9');
+  });
+
+  it('createCharge REF: exige referenceNumber e dueDate gerados pelo comerciante', async () => {
+    let sent: any;
+    const fetchMock = vi.fn(async (url: string, init?: RequestInit) => {
+      if (url === cfg.tokenUrl) return json(200, { access_token: 't', expires_in: 3600 });
+      sent = JSON.parse(init!.body as string);
+      return json(200, {
+        id: 'r1',
+        responseStatus: {
+          successful: true,
+          status: 'Success',
+          code: 101,
+          source: 'REF',
+          reference: { referenceNumber: '123456789', dueDate: '2026-12-31T23:59:59', entity: '00123' },
+        },
+      });
+    });
+    const c = new AppyPayClient(cfg, fetchMock as any);
+    await expect(
+      c.createCharge({
+        merchantTransactionId: 'PMREF1',
+        amountMinor: 500000,
+        currency: 'AOA',
+        method: 'REF',
+        description: 'x',
+      }),
+    ).rejects.toThrow(/referenceNumber/);
+    const r = await c.createCharge({
+      merchantTransactionId: 'PMREF1',
+      amountMinor: 500000,
+      currency: 'AOA',
+      method: 'REF',
+      description: 'Fatura',
+      reference: { number: '123456789', dueDate: '2026-12-31T23:59:59' },
+    });
+    expect(sent.paymentInfo).toEqual({ referenceNumber: '123456789', dueDate: '2026-12-31T23:59:59' });
+    expect(sent.amount).toBe(5000);
+    expect(r.reference).toMatchObject({ entity: '00123', number: '123456789' });
     expect(r.status).toBe('PENDING');
-    expect(r.providerChargeId).toBe('ch_1');
+  });
+
+  it('merchantTransactionId inválido (>15 ou não alfanumérico) é recusado antes do envio', async () => {
+    const c = new AppyPayClient(cfg, vi.fn() as any);
+    await expect(
+      c.createCharge({
+        merchantTransactionId: 'PEDIDO_12345',
+        amountMinor: 100,
+        currency: 'AOA',
+        method: 'GPO',
+        description: 'x',
+        phoneNumber: '923000000',
+      }),
+    ).rejects.toThrow(/merchantTransactionId/);
   });
 
   it('método não activado e telefone em falta são recusados', async () => {
@@ -106,53 +174,80 @@ describe('AppyPayClient (contrato, fetch simulado)', () => {
     ).rejects.toThrow(/telefone/);
   });
 
-  it('timeout na criação = estado desconhecido (nunca repetir sem reconciliar)', async () => {
-    const fetchMock = vi.fn(async (url: string) => {
-      if (url === cfg.tokenUrl) return json(200, { access_token: 't', expires_in: 3600 });
-      throw new Error('aborted');
-    });
-    const c = new AppyPayClient(cfg, fetchMock as any);
-    await expect(
-      c.createCharge({
-        merchantTransactionId: 'X',
-        amountMinor: 100,
-        currency: 'AOA',
-        method: 'REF',
-        description: 'x',
-      }),
-    ).rejects.toMatchObject({ kind: 'TIMEOUT_UNKNOWN' });
+  it('timeout, 5xx e 409 (merchantTransactionId já existe) = estado desconhecido (nunca repetir sem reconciliar)', async () => {
+    for (const behaviour of ['throw', 500, 409] as const) {
+      const fetchMock = vi.fn(async (url: string) => {
+        if (url === cfg.tokenUrl) return json(200, { access_token: 't', expires_in: 3600 });
+        if (behaviour === 'throw') throw new Error('aborted');
+        return json(behaviour, {});
+      });
+      const c = new AppyPayClient(cfg, fetchMock as any);
+      await expect(
+        c.createCharge({
+          merchantTransactionId: 'X',
+          amountMinor: 100,
+          currency: 'AOA',
+          method: 'GPO',
+          description: 'x',
+          phoneNumber: '923000000',
+        }),
+      ).rejects.toMatchObject({ kind: 'TIMEOUT_UNKNOWN' });
+    }
   });
 
-  it('getCharge: referência REF e 404 → UNKNOWN', async () => {
+  it('getCharge só por id da cobrança; payload oficial de pagamento (code 100) → SUCCEEDED; 404 → UNKNOWN', async () => {
     const fetchMock = vi.fn(async (url: string) => {
       if (url === cfg.tokenUrl) return json(200, { access_token: 't', expires_in: 3600 });
       if (url.endsWith('/ch_404')) return json(404, {});
+      expect(url).toBe('https://api.example.test/v2.0/charges/56985af8');
       return json(200, {
-        id: 'ch_2',
-        amount: 1000,
-        currency: 'AOA',
+        id: '56985af8',
+        merchantTransactionId: 'PM030000000301',
+        amount: 100,
+        reference: { referenceNumber: '123456789', dueDate: '2026-12-31T23:59:59', entity: '00348' },
         responseStatus: {
+          successful: true,
           status: 'Success',
-          reference: { entity: '12345', referenceNumber: '987654321', dueDate: '2027-01-02T00:00:00Z' },
+          code: 100,
+          message: 'Obrigado! O seu pagamento foi registado com Sucesso.',
+          source: 'REF',
         },
       });
     });
     const c = new AppyPayClient(cfg, fetchMock as any);
-    const r = await c.getCharge({ providerChargeId: 'ch_2', merchantTransactionId: 'M' });
+    const r = await c.getCharge({ providerChargeId: '56985af8', merchantTransactionId: 'PM030000000301' });
     expect(r.status).toBe('SUCCEEDED');
-    expect(r.amountMinor).toBe(100000);
-    expect(r.reference?.entity).toBe('12345');
+    expect(r.amountMinor).toBe(10000);
+    expect(r.merchantTransactionId).toBe('PM030000000301');
+    expect(r.reference?.entity).toBe('00348');
     expect((await c.getCharge({ providerChargeId: 'ch_404', merchantTransactionId: 'M' })).status).toBe(
       'UNKNOWN',
     );
+    await expect(c.getCharge({ providerChargeId: '', merchantTransactionId: 'M' })).rejects.toThrow(
+      /id da cobrança/,
+    );
   });
 
-  it('normalização de estados: desconhecido nunca é sucesso', () => {
-    expect(normalizeProviderStatus('Success')).toBe('SUCCEEDED');
-    expect(normalizeProviderStatus('pending')).toBe('PENDING');
-    expect(normalizeProviderStatus('Expired')).toBe('EXPIRED');
+  it('classificação oficial: 100 pago, 101 aceite (pendente), successful=false falha; "Success" sem código NÃO credita', () => {
+    expect(appyPayOutcome({ successful: true, status: 'Success', code: 100 }).status).toBe('SUCCEEDED');
+    expect(appyPayOutcome({ successful: true, status: 'Success', code: 101 }).status).toBe('PENDING');
+    expect(appyPayOutcome({ successful: false, status: 'Failed', code: 907 }).status).toBe('FAILED');
+    expect(appyPayOutcome({ successful: false, status: 'Expired' }).status).toBe('EXPIRED');
+    expect(appyPayOutcome({ status: 'Success' }).status).toBe('UNKNOWN');
+    expect(appyPayOutcome({ successful: true, status: 'Success', code: '100' }).status).toBe('SUCCEEDED');
+    expect(appyPayOutcome(undefined).status).toBe('UNKNOWN');
     expect(normalizeProviderStatus('weird')).toBe('UNKNOWN');
-    expect(normalizeProviderStatus(undefined)).toBe('UNKNOWN');
+  });
+
+  it('UMM sem documentação oficial → nunca activado, mesmo com chave', () => {
+    const c = new AppyPayClient({ ...cfg, methodKeys: { GPO: 'G', REF: 'R', UMM: 'U' } }, vi.fn() as any);
+    expect(c.enabledMethods()).toEqual(['GPO', 'REF']);
+  });
+
+  it('referência REF de 9 dígitos, descrição sem especiais e data local de Luanda', () => {
+    expect(generateReferenceNumber()).toMatch(/^[1-9]\d{8}$/);
+    expect(sanitizeChargeDescription('Pagamento #12 — ação!')).toBe('Pagamento 12 acao');
+    expect(luandaLocalDateTime(new Date('2026-12-31T22:59:59Z'))).toBe('2026-12-31T23:59:59');
   });
 
   it('merchantTransactionId com 15 caracteres alfanuméricos', () => {

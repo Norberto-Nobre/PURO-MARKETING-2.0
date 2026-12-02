@@ -14,6 +14,7 @@ import {
   luandaStartOfDayUtc,
   luandaEndExclusiveUtc,
   QuoteValidationError,
+  todayInLuanda,
 } from '@pm2/contracts';
 import { PrismaClient, Tx, n } from '@pm2/database';
 import { audit, enqueueOutbox, notify } from './audit';
@@ -232,6 +233,12 @@ export function validateForSubmit(d: CampaignDraft): CampaignDraft {
     throw new DomainError('DRAFT_INCOMPLETE', 'Indique o WhatsApp do negócio', 422);
   if (v.format === 'EXISTING_POST' ? !v.existingPostId : !v.creativeId)
     throw new DomainError('DRAFT_INCOMPLETE', 'Escolha o criativo ou a publicação', 422);
+  if (v.scheduleMode && v.scheduleMode !== 'AUTO')
+    throw new DomainError(
+      'SCHEDULE_UNAVAILABLE',
+      'Nesta versão apenas o horário automático está disponível',
+      422,
+    );
   if (v.destinationUrl && !/^https:\/\//.test(v.destinationUrl))
     throw new DomainError('DRAFT_INCOMPLETE', 'O website deve usar https://', 422);
   return v;
@@ -543,6 +550,13 @@ export async function approveCampaign(
     if (c.submittedVersionId !== p.versionId)
       throw new DomainError('VERSION_MISMATCH', 'A versão avaliada já não é a versão submetida', 409);
     const v = await tx.campaignVersion.findUniqueOrThrow({ where: { id: p.versionId } });
+    const vd = v.data as CampaignDraft;
+    if (vd.startDate && vd.startDate < todayInLuanda())
+      throw new DomainError(
+        'DATES_EXPIRED',
+        'A data de início já passou. Peça alterações ao cliente para novas datas — as datas nunca são deslocadas sem confirmação.',
+        409,
+      );
     const res = await tx.reservation.findFirst({ where: { campaignVersionId: v.id, status: 'ACTIVE' } });
     if (!res || n(res.amountMinor) - n(res.consumedMinor) - n(res.releasedMinor) < n(v.totalMinor)) {
       throw new DomainError('RESERVATION_MISSING', 'Reserva confirmada não cobre o valor aprovado', 409);

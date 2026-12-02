@@ -59,7 +59,16 @@ export class CreativesController {
   }
 
   @Post()
-  @UseInterceptors(FileInterceptor('file', { limits: { fileSize: 500 * 1024 * 1024, files: 1 } }))
+  @UseInterceptors(
+    FileInterceptor('file', {
+      // Limite rígido do multer = STORAGE_MAX_UPLOAD_MB (o ficheiro é mantido em memória durante a validação).
+      limits: {
+        fileSize: Number(process.env.STORAGE_MAX_UPLOAD_MB ?? 100) * 1024 * 1024,
+        files: 1,
+        fields: 5,
+      },
+    }),
+  )
   async upload(
     @CurrentUser() u: AuthUser,
     @CurrentOrg() org: OrgContext,

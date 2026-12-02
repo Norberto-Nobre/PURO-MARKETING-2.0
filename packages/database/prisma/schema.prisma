@@ -22,6 +22,8 @@ model User {
   emailVerifiedAt DateTime? @map("email_verified_at")
   mfaSecretEnc    String?   @map("mfa_secret_enc") @db.Text
   mfaEnabledAt    DateTime? @map("mfa_enabled_at")
+  /// Último passo TOTP aceite (impede reutilizar o mesmo código dentro da janela)
+  mfaLastStep     BigInt?   @map("mfa_last_step")
   failedLogins    Int       @default(0) @map("failed_logins")
   lockedUntil     DateTime? @map("locked_until")
   lastLoginAt     DateTime? @map("last_login_at")
@@ -44,6 +46,7 @@ model Session {
   userId               String    @map("user_id")
   activeOrganizationId String?   @map("active_organization_id")
   mfaVerified          Boolean   @default(false) @map("mfa_verified")
+  mfaVerifiedAt        DateTime? @map("mfa_verified_at")
   ip                   String?   @db.VarChar(64)
   userAgent            String?   @map("user_agent") @db.VarChar(300)
   createdAt            DateTime  @default(now()) @map("created_at")
@@ -407,6 +410,7 @@ model Campaign {
   approvals    Approval[]
 
   @@index([organizationId, status, createdAt])
+  @@index([organizationId, deletedAt, updatedAt])
   @@index([status, submittedAt])
   @@map("campaigns")
 }
@@ -656,8 +660,10 @@ model PaymentIntent {
 
   @@unique([organizationId, idempotencyKey])
   @@unique([provider, providerChargeId])
+  @@unique([provider, referenceNumber])
   @@index([status, nextPollAt])
   @@index([organizationId, createdAt])
+  @@index([campaignId])
   @@map("payment_intents")
 }
 
@@ -783,8 +789,9 @@ model Notification {
   readAt         DateTime? @map("read_at")
   createdAt      DateTime  @default(now()) @map("created_at")
 
-  @@index([organizationId, createdAt])
+  @@index([organizationId, audience, createdAt])
   @@index([audience, createdAt])
+  @@index([emailStatus, createdAt])
   @@map("notifications")
 }
 

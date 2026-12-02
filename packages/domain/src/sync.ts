@@ -1,5 +1,5 @@
 import { AppConfig } from '@pm2/config';
-import { CampaignStatus, convertFromAoa } from '@pm2/contracts';
+import { CampaignStatus, convertFromAoa, platformUnitsToAoaMinor } from '@pm2/contracts';
 import { PrismaClient, n } from '@pm2/database';
 import { ExternalObjectRecord } from '@pm2/integrations';
 import { audit, notify } from './audit';
@@ -40,7 +40,7 @@ async function spendInAoa(
   const fx = cp.fxQuoteId ? await db.fxQuote.findUnique({ where: { id: cp.fxQuoteId } }) : null;
   if (!fx) throw new DomainError('FX_MISSING', 'Cotação da campanha em falta para reconciliação', 409);
   return {
-    aoa: Math.ceil((platform * n(fx.rateScaled)) / 1_000_000),
+    aoa: platformUnitsToAoaMinor(platform, n(fx.rateScaled), cp.platformCurrency),
     platform,
     currency: cp.platformCurrency,
   };

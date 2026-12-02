@@ -129,9 +129,10 @@ describe('AppyPay (provedor fake hermético) — confirmação e idempotência',
     );
   });
 
-  it('timeout na criação: estado UNKNOWN, sem nova cobrança; polling reconcilia', async () => {
+  it('timeout na criação: UNKNOWN, sem nova cobrança e sem consultas não documentadas; o webhook (com id) reconcilia', async () => {
     const base = fakeProvider();
     let creates = 0;
+    const queried: string[] = [];
     const flaky: PaymentProvider = {
       name: 'FAKE',
       environment: 'fake',
@@ -141,7 +142,10 @@ describe('AppyPay (provedor fake hermético) — confirmação e idempotência',
         await base.createCharge(i); // chegou ao fornecedor…
         throw new IntegrationError('sem resposta', 'TIMEOUT_UNKNOWN', 'FAKE'); // …mas a resposta perdeu-se
       },
-      getCharge: (r) => base.getCharge(r),
+      getCharge: (r) => {
+        queried.push(r.providerChargeId);
+        return base.getCharge(r);
+      },
     };
     const { org, user } = await makeOrg();
     const intent = await topupIntent(flaky, org.id, user.id);
@@ -149,11 +153,62 @@ describe('AppyPay (provedor fake hermético) — confirmação e idempotência',
     expect(intent.providerChargeId).toBeNull();
     await dispatchCharge(prisma, flaky, intent.id, '923000000'); // não repete
     expect(creates).toBe(1);
-    await base.simulate(`FAKE-${intent.merchantTransactionId}`, 'SUCCEEDED');
     await prisma.paymentIntent.update({ where: { id: intent.id }, data: { nextPollAt: new Date(0) } });
-    const r = await pollPendingPayments(prisma, flaky);
-    expect(r[intent.id]).toBe('CONFIRMED');
+    expect((await pollPendingPayments(prisma, flaky))[intent.id]).toBe('UNKNOWN'); // sem id → não consulta
+    expect(queried).toEqual([]);
+    const chargeId = `FAKE-${intent.merchantTransactionId}`;
+    await base.simulate(chargeId, 'SUCCEEDED');
+    // webhook forjado com id de OUTRA cobrança paga não credita (merchantTransactionId tem de coincidir)
+    const other = await topupIntent(base, org.id, user.id, 777_00, 'outra');
+    await base.simulate(other.providerChargeId!, 'SUCCEEDED');
+    const forged = await handleAppyPayWebhook(
+      prisma,
+      flaky,
+      webhook({ id: other.providerChargeId, merchantTransactionId: intent.merchantTransactionId }),
+      {},
+    );
+    expect(forged.outcome).toBe('MISMATCH');
+    await prisma.paymentIntent.update({
+      where: { id: intent.id },
+      data: { status: 'UNKNOWN', lastError: null },
+    });
+    // webhook legítimo: id + merchantTransactionId → consulta oficial → crédito
+    const r = await handleAppyPayWebhook(
+      prisma,
+      flaky,
+      webhook({
+        id: chargeId,
+        merchantTransactionId: intent.merchantTransactionId,
+        responseStatus: { status: 'Success', code: 100 },
+      }),
+      {},
+    );
+    expect(r.outcome).toBe('CONFIRMED');
+    expect(
+      (await prisma.paymentIntent.findUniqueOrThrow({ where: { id: intent.id } })).providerChargeId,
+    ).toBe(chargeId);
     expect((await ledgerBalances(prisma, org.id)).available).toBe(500_000);
+  });
+
+  it('REF: referência de 9 dígitos gerada e persistida antes do envio; dueDate = validade da intenção', async () => {
+    const p = fakeProvider();
+    const { org, user } = await makeOrg();
+    const id = await prisma.$transaction((tx) =>
+      createPaymentIntentTx(tx, p, {
+        organizationId: org.id,
+        userId: user.id,
+        purpose: 'TOPUP',
+        amountMinor: 10000,
+        method: 'REF',
+        idempotencyKey: 'ref-1',
+      }),
+    );
+    const before = await prisma.paymentIntent.findUniqueOrThrow({ where: { id } });
+    expect(before.referenceNumber).toMatch(/^[1-9]\d{8}$/);
+    expect(before.expiresAt!.getTime()).toBeGreaterThan(Date.now() + 71 * 3600_000);
+    const after = await dispatchCharge(prisma, p, id);
+    expect(after.referenceNumber).toBe(before.referenceNumber);
+    expect(after.referenceEntity).toBeTruthy();
   });
 
   it('chave idempotente evita intenções duplicadas', async () => {

@@ -51,6 +51,27 @@ export function totp(secret: string, time = Date.now(), step = 30): string {
   return code;
 }
 
+/**
+ * Verifica com janela de ±1 passo e devolve o passo aceite (ou null). Para impedir a reutilização de um código,
+ * o chamador guarda o último passo aceite e recusa passos ≤ a esse (ver AuthService).
+ */
+export function verifyTotpStep(
+  secret: string,
+  code: string,
+  time = Date.now(),
+  lastStep?: number | null,
+): number | null {
+  if (!/^\d{6}$/.test(code)) return null;
+  const base = Math.floor(time / 1000 / 30);
+  for (const w of [-1, 0, 1]) {
+    const step = base + w;
+    if (lastStep !== undefined && lastStep !== null && step <= lastStep) continue;
+    const c = totp(secret, step * 30_000);
+    if (timingSafeEqual(Buffer.from(c), Buffer.from(code))) return step;
+  }
+  return null;
+}
+
 /** Verifica com janela de ±1 passo. */
 export function verifyTotp(secret: string, code: string, time = Date.now()): boolean {
   if (!/^\d{6}$/.test(code)) return false;

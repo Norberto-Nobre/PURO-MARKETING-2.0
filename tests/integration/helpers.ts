@@ -100,6 +100,7 @@ export async function makeOrg(opts: { balanceKz?: number; withAccount?: boolean 
     );
   }
   if (opts.withAccount !== false) {
+    // A Meta não suporta contas em AOA: conta em USD + cotação AOA/USD registada (como em produção).
     const acc = await prisma.adAccount.upsert({
       where: { provider_externalId: { provider: 'META', externalId: 'act_mock_000001' } },
       update: {},
@@ -107,7 +108,7 @@ export async function makeOrg(opts: { balanceKz?: number; withAccount?: boolean 
         provider: 'META',
         externalId: 'act_mock_000001',
         name: 'Mock',
-        currency: 'AOA',
+        currency: 'USD',
         status: '1',
         healthStatus: 'OK',
       },
@@ -121,6 +122,16 @@ export async function makeOrg(opts: { balanceKz?: number; withAccount?: boolean 
         assignedById: user.id,
       },
     });
+    if (!(await prisma.fxQuote.findFirst({ where: { currency: 'USD', validUntil: { gt: new Date() } } })))
+      await prisma.fxQuote.create({
+        data: {
+          currency: 'USD',
+          rateScaled: 950_000_000n,
+          source: 'teste',
+          validFrom: new Date(Date.now() - 60_000),
+          validUntil: new Date(Date.now() + 86400_000),
+        },
+      });
   }
   const creative = await prisma.creative.create({
     data: {

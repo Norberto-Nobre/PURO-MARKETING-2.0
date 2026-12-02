@@ -1,6 +1,10 @@
 import { Destination, Objective, RegulatedCategory } from '@pm2/contracts';
 
 /**
+ * Valores confirmados em developers.facebook.com/docs/marketing-api/reference/ad-campaign-group (2026-12-02):
+ * objective ∈ OUTCOME_*; special_ad_categories ∈ {NONE, EMPLOYMENT, HOUSING, CREDIT, ISSUES_ELECTIONS_POLITICS,
+ * ONLINE_GAMBLING_AND_GAMING, FINANCIAL_PRODUCTS_SERVICES}.
+ *
  * Mapeamento de objectivos humanos → objectivos ODAX da Meta (Outcome-Driven Ad Experiences).
  * Confirmar contra a versão fixada em META_GRAPH_API_VERSION antes da homologação (ver docs/INTEGRATIONS-META.md).
  */
@@ -80,6 +84,7 @@ export function specialAdCategories(r: RegulatedCategory): string[] {
     case 'EMPLOYMENT':
       return ['EMPLOYMENT'];
     case 'CREDIT':
+      return ['CREDIT'];
     case 'FINANCIAL_PRODUCTS':
       return ['FINANCIAL_PRODUCTS_SERVICES'];
     case 'POLITICAL':

@@ -1,5 +1,5 @@
 import { AppConfig, publicationAllowed } from '@pm2/config';
-import { CampaignDraft, CampaignStatus, convertFromAoa } from '@pm2/contracts';
+import { CampaignDraft, CampaignStatus, aoaMinorToPlatformUnits, todayInLuanda } from '@pm2/contracts';
 import { PrismaClient, n } from '@pm2/database';
 import {
   AdPlatformAdapter,
@@ -165,7 +165,8 @@ export async function processPublicationJob(
       orderBy: { validFrom: 'desc' },
     });
     if (!fx) return intervene(d, jobId, c.id, `Sem cotação AOA/${acc.currency} válida`);
-    budget = convertFromAoa(budget, n(fx.rateScaled));
+    // Unidades da Marketing API respeitando o offset oficial da moeda (USD: cêntimos; JPY: unidades).
+    budget = aoaMinorToPlatformUnits(budget, n(fx.rateScaled), acc.currency);
     fxQuoteId = fx.id;
   }
 
@@ -201,6 +202,14 @@ export async function processPublicationJob(
     : null;
   const profile = c.organization.profile;
   const startTime = c.startsAt && c.startsAt > now ? c.startsAt : new Date(now.getTime() + 15 * 60_000);
+  if (draft.startDate && draft.startDate < todayInLuanda(now))
+    return intervene(
+      d,
+      jobId,
+      c.id,
+      'A data de início aprovada já passou: pedir novas datas ao cliente (as datas nunca são deslocadas silenciosamente)',
+      true,
+    );
   if (c.endsAt && c.endsAt <= startTime)
     return intervene(
       d,

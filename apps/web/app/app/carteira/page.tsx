@@ -268,7 +268,7 @@ export default function Carteira() {
                 ))}
               </Select>
             </Field>
-            {(method === 'GPO' || method === 'UMM') && (
+            {method === 'GPO' && (
               <Field label="Telemóvel" htmlFor="ph">
                 <Input
                   id="ph"

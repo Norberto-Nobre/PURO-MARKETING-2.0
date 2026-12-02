@@ -74,17 +74,20 @@ export async function seedCore(prisma: PrismaClient): Promise<{ templates: numbe
     // Templates existentes não são sobrescritos: edições do admin prevalecem sobre o seed.
   }
 
-  await prisma.plan.upsert({
-    where: { key: 'essencial' },
-    update: {},
-    create: {
-      key: 'essencial',
-      name: 'Essencial (ilustrativo)',
-      priceMinor: null,
-      aiCredits: 0,
-      illustrative: true,
-    },
-  });
+  // Plano ilustrativo só fora de produção (nunca apresentar preços/planos fictícios como reais).
+  const env = process.env.APP_ENV ?? 'development';
+  if (['development', 'test', 'demo'].includes(env) && process.env.NODE_ENV !== 'production')
+    await prisma.plan.upsert({
+      where: { key: 'essencial' },
+      update: {},
+      create: {
+        key: 'essencial',
+        name: 'Essencial (ilustrativo)',
+        priceMinor: null,
+        aiCredits: 0,
+        illustrative: true,
+      },
+    });
 
   await prisma.platformSetting.upsert({
     where: { key: 'kill_switch' },

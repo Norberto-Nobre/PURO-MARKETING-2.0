@@ -128,8 +128,8 @@ export class MockMetaAdapter implements AdPlatformAdapter {
       rows.push({
         externalObjectId: camp.externalId,
         date: d.toISOString().slice(0, 10),
-        currency: 'AOA',
-        spendMinor: 50000 + (seed % 50000),
+        currency: 'USD',
+        spendMinor: 300 + (seed % 300), // cêntimos de USD (a moeda Kz não é suportada pela Meta)
         impressions: 1000 + (seed % 4000),
         reach: 800 + (seed % 3000),
         clicks: 10 + (seed % 90),
@@ -145,7 +145,7 @@ export class MockMetaAdapter implements AdPlatformAdapter {
       {
         externalId: 'act_mock_000001',
         name: 'Conta MOCK (sem veiculação)',
-        currency: 'AOA',
+        currency: 'USD', // como na realidade: a Meta não suporta contas em AOA
         timezone: 'Africa/Luanda',
         status: '1',
       },
