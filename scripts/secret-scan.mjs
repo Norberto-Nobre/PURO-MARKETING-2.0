@@ -13,11 +13,23 @@ const patterns = [
 ];
 let hits = 0;
 for (const f of files) {
-  if (/(^|\/)\.env($|\.(?!example$))/.test(f)) { console.error(`✗ ${f}: ficheiro .env versionado`); hits++; continue; }
+  if (/(^|\/)\.env($|\.(?!example$))/.test(f)) {
+    console.error(`✗ ${f}: ficheiro .env versionado`);
+    hits++;
+    continue;
+  }
   if (/\.(png|jpg|ico|woff2?)$/.test(f)) continue;
   let t;
-  try { t = readFileSync(f, 'utf8'); } catch { continue; }
-  for (const [name, re] of patterns) if (re && re.test(t)) { console.error(`✗ ${f}: possível ${name}`); hits++; }
+  try {
+    t = readFileSync(f, 'utf8');
+  } catch {
+    continue;
+  }
+  for (const [name, re] of patterns)
+    if (re && re.test(t)) {
+      console.error(`✗ ${f}: possível ${name}`);
+      hits++;
+    }
 }
 if (hits) process.exit(1);
 console.log(`Sem segredos detectados em ${files.length} ficheiros versionados.`);
