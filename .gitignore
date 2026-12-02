@@ -29,3 +29,5 @@ credentials*.json
 .test-storage/
 next-env.d.ts.bak
 .e2e-storage/
+# relatório gerado pelo gitleaks no CI
+results.sarif
