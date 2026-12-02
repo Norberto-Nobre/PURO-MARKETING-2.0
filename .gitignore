@@ -27,3 +27,4 @@ credentials*.json
 .vscode/
 .idea/
 .test-storage/
+next-env.d.ts.bak
