@@ -33,7 +33,8 @@ export class AppyPayClient implements PaymentProvider {
     private readonly now: () => number = Date.now,
   ) {
     for (const k of ['clientId', 'clientSecret', 'tokenUrl', 'resource', 'baseUrl'] as const) {
-      if (!cfg[k]) throw new IntegrationError(`AppyPay: configuração incompleta (${k})`, 'PERMANENT', 'APPYPAY');
+      if (!cfg[k])
+        throw new IntegrationError(`AppyPay: configuração incompleta (${k})`, 'PERMANENT', 'APPYPAY');
     }
     if (!/^https:\/\//.test(cfg.baseUrl) || !/^https:\/\//.test(cfg.tokenUrl)) {
       throw new IntegrationError('AppyPay: URLs devem usar HTTPS', 'PERMANENT', 'APPYPAY');
@@ -75,12 +76,18 @@ export class AppyPayClient implements PaymentProvider {
         throw new IntegrationError('AppyPay: falha de rede ao obter token', 'RETRYABLE', 'APPYPAY');
       }
       if (!res.ok) {
-        throw new IntegrationError(`AppyPay: token recusado (HTTP ${res.status})`, res.status >= 500 ? 'RETRYABLE' : 'AUTH', 'APPYPAY', {
-          status: res.status,
-        });
+        throw new IntegrationError(
+          `AppyPay: token recusado (HTTP ${res.status})`,
+          res.status >= 500 ? 'RETRYABLE' : 'AUTH',
+          'APPYPAY',
+          {
+            status: res.status,
+          },
+        );
       }
       const json = (await res.json()) as { access_token?: string; expires_in?: number | string };
-      if (!json.access_token) throw new IntegrationError('AppyPay: resposta de token sem access_token', 'AUTH', 'APPYPAY');
+      if (!json.access_token)
+        throw new IntegrationError('AppyPay: resposta de token sem access_token', 'AUTH', 'APPYPAY');
       const ttl = Number(json.expires_in ?? 3600);
       this.token = { value: json.access_token, expiresAt: this.now() + ttl * 1000 };
       return json.access_token;
@@ -92,7 +99,11 @@ export class AppyPayClient implements PaymentProvider {
     }
   }
 
-  private async request(method: 'GET' | 'POST', path: string, body?: unknown): Promise<{ status: number; json: any }> {
+  private async request(
+    method: 'GET' | 'POST',
+    path: string,
+    body?: unknown,
+  ): Promise<{ status: number; json: any }> {
     const token = await this.getAccessToken();
     let res: Response;
     try {
@@ -101,7 +112,11 @@ export class AppyPayClient implements PaymentProvider {
         `${this.cfg.baseUrl.replace(/\/$/, '')}${path}`,
         {
           method,
-          headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json', Accept: 'application/json' },
+          headers: {
+            Authorization: `Bearer ${token}`,
+            'Content-Type': 'application/json',
+            Accept: 'application/json',
+          },
           body: body ? JSON.stringify(body) : undefined,
         },
         this.cfg.timeoutMs ?? 30_000,
@@ -136,7 +151,11 @@ export class AppyPayClient implements PaymentProvider {
       currency: json?.currency,
       reference:
         ref && (ref.referenceNumber || ref.entity)
-          ? { entity: ref.entity?.toString(), number: ref.referenceNumber?.toString(), expiresAt: ref.dueDate ? new Date(ref.dueDate) : undefined }
+          ? {
+              entity: ref.entity?.toString(),
+              number: ref.referenceNumber?.toString(),
+              expiresAt: ref.dueDate ? new Date(ref.dueDate) : undefined,
+            }
           : undefined,
       raw: sanitize(json),
       httpStatus: status,
@@ -145,7 +164,8 @@ export class AppyPayClient implements PaymentProvider {
 
   async createCharge(input: CreateChargeInput): Promise<ChargeResult> {
     const key = this.cfg.methodKeys[input.method];
-    if (!key) throw new IntegrationError(`AppyPay: método ${input.method} não activado`, 'VALIDATION', 'APPYPAY');
+    if (!key)
+      throw new IntegrationError(`AppyPay: método ${input.method} não activado`, 'VALIDATION', 'APPYPAY');
     if (input.currency !== 'AOA') throw new IntegrationError('AppyPay: apenas AOA', 'VALIDATION', 'APPYPAY');
     if ((input.method === 'GPO' || input.method === 'UMM') && !input.phoneNumber)
       throw new IntegrationError('AppyPay: telefone obrigatório para este método', 'VALIDATION', 'APPYPAY');
@@ -156,10 +176,18 @@ export class AppyPayClient implements PaymentProvider {
       merchantTransactionId: input.merchantTransactionId,
       paymentMethod: key,
     };
-    if (input.phoneNumber) body.paymentInfo = { phoneNumber: input.phoneNumber.replace(/\D/g, '').replace(/^244/, '') };
+    if (input.phoneNumber)
+      body.paymentInfo = { phoneNumber: input.phoneNumber.replace(/\D/g, '').replace(/^244/, '') };
     const { status, json } = await this.request('POST', this.chargesPath, body);
-    if (status >= 500) throw new IntegrationError(`AppyPay: erro do fornecedor (HTTP ${status})`, 'TIMEOUT_UNKNOWN', 'APPYPAY', { status });
-    if (status === 429) throw new IntegrationError('AppyPay: limite de pedidos', 'RATE_LIMIT', 'APPYPAY', { status });
+    if (status >= 500)
+      throw new IntegrationError(
+        `AppyPay: erro do fornecedor (HTTP ${status})`,
+        'TIMEOUT_UNKNOWN',
+        'APPYPAY',
+        { status },
+      );
+    if (status === 429)
+      throw new IntegrationError('AppyPay: limite de pedidos', 'RATE_LIMIT', 'APPYPAY', { status });
     if (status >= 400) {
       const r = this.parseCharge(input, status, json);
       return { ...r, status: 'FAILED' };
@@ -170,10 +198,26 @@ export class AppyPayClient implements PaymentProvider {
   async getCharge(ref: { providerChargeId?: string; merchantTransactionId: string }): Promise<ChargeResult> {
     const id = ref.providerChargeId ?? ref.merchantTransactionId;
     const { status, json } = await this.request('GET', `${this.chargesPath}/${encodeURIComponent(id)}`);
-    if (status === 404) return { merchantTransactionId: ref.merchantTransactionId, status: 'UNKNOWN', raw: sanitize(json), httpStatus: 404 };
-    if (status === 429) throw new IntegrationError('AppyPay: limite de pedidos', 'RATE_LIMIT', 'APPYPAY', { status });
-    if (status >= 500) throw new IntegrationError(`AppyPay: erro do fornecedor (HTTP ${status})`, 'RETRYABLE', 'APPYPAY', { status });
-    if (status >= 400) throw new IntegrationError(`AppyPay: consulta recusada (HTTP ${status})`, status === 401 || status === 403 ? 'AUTH' : 'PERMANENT', 'APPYPAY', { status });
+    if (status === 404)
+      return {
+        merchantTransactionId: ref.merchantTransactionId,
+        status: 'UNKNOWN',
+        raw: sanitize(json),
+        httpStatus: 404,
+      };
+    if (status === 429)
+      throw new IntegrationError('AppyPay: limite de pedidos', 'RATE_LIMIT', 'APPYPAY', { status });
+    if (status >= 500)
+      throw new IntegrationError(`AppyPay: erro do fornecedor (HTTP ${status})`, 'RETRYABLE', 'APPYPAY', {
+        status,
+      });
+    if (status >= 400)
+      throw new IntegrationError(
+        `AppyPay: consulta recusada (HTTP ${status})`,
+        status === 401 || status === 403 ? 'AUTH' : 'PERMANENT',
+        'APPYPAY',
+        { status },
+      );
     return this.parseCharge(ref, status, json);
   }
 }

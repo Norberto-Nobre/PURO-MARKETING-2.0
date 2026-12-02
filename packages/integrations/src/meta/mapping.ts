@@ -19,23 +19,57 @@ export function mapObjective(objective: Objective, destination: Destination): Me
         objective: 'OUTCOME_ENGAGEMENT',
         optimizationGoal: 'CONVERSATIONS',
         billingEvent: 'IMPRESSIONS',
-        destinationType: destination === 'WHATSAPP' ? 'WHATSAPP' : destination === 'INSTAGRAM_DIRECT' ? 'INSTAGRAM_DIRECT' : 'MESSENGER',
+        destinationType:
+          destination === 'WHATSAPP'
+            ? 'WHATSAPP'
+            : destination === 'INSTAGRAM_DIRECT'
+              ? 'INSTAGRAM_DIRECT'
+              : 'MESSENGER',
         cta: destination === 'WHATSAPP' ? 'WHATSAPP_MESSAGE' : 'MESSAGE_PAGE',
       };
     case 'TRAFFIC':
-      return { objective: 'OUTCOME_TRAFFIC', optimizationGoal: 'LINK_CLICKS', billingEvent: 'IMPRESSIONS', destinationType: 'WEBSITE', cta: 'LEARN_MORE' };
+      return {
+        objective: 'OUTCOME_TRAFFIC',
+        optimizationGoal: 'LINK_CLICKS',
+        billingEvent: 'IMPRESSIONS',
+        destinationType: 'WEBSITE',
+        cta: 'LEARN_MORE',
+      };
     case 'AWARENESS':
       return { objective: 'OUTCOME_AWARENESS', optimizationGoal: 'REACH', billingEvent: 'IMPRESSIONS' };
     case 'LEADS':
-      return { objective: 'OUTCOME_LEADS', optimizationGoal: 'LEAD_GENERATION', billingEvent: 'IMPRESSIONS', destinationType: 'ON_AD', cta: 'SIGN_UP' };
+      return {
+        objective: 'OUTCOME_LEADS',
+        optimizationGoal: 'LEAD_GENERATION',
+        billingEvent: 'IMPRESSIONS',
+        destinationType: 'ON_AD',
+        cta: 'SIGN_UP',
+      };
     case 'SALES':
       return destination === 'WHATSAPP'
-        ? { objective: 'OUTCOME_SALES', optimizationGoal: 'CONVERSATIONS', billingEvent: 'IMPRESSIONS', destinationType: 'WHATSAPP', cta: 'WHATSAPP_MESSAGE' }
-        : { objective: 'OUTCOME_SALES', optimizationGoal: 'OFFSITE_CONVERSIONS', billingEvent: 'IMPRESSIONS', destinationType: 'WEBSITE', cta: 'SHOP_NOW' };
+        ? {
+            objective: 'OUTCOME_SALES',
+            optimizationGoal: 'CONVERSATIONS',
+            billingEvent: 'IMPRESSIONS',
+            destinationType: 'WHATSAPP',
+            cta: 'WHATSAPP_MESSAGE',
+          }
+        : {
+            objective: 'OUTCOME_SALES',
+            optimizationGoal: 'OFFSITE_CONVERSIONS',
+            billingEvent: 'IMPRESSIONS',
+            destinationType: 'WEBSITE',
+            cta: 'SHOP_NOW',
+          };
     case 'VIDEO_VIEWS':
       return { objective: 'OUTCOME_ENGAGEMENT', optimizationGoal: 'THRUPLAY', billingEvent: 'IMPRESSIONS' };
     case 'APP_PROMOTION':
-      return { objective: 'OUTCOME_APP_PROMOTION', optimizationGoal: 'APP_INSTALLS', billingEvent: 'IMPRESSIONS', cta: 'INSTALL_MOBILE_APP' };
+      return {
+        objective: 'OUTCOME_APP_PROMOTION',
+        optimizationGoal: 'APP_INSTALLS',
+        billingEvent: 'IMPRESSIONS',
+        cta: 'INSTALL_MOBILE_APP',
+      };
   }
 }
 
@@ -56,7 +90,9 @@ export function specialAdCategories(r: RegulatedCategory): string[] {
 }
 
 /** Normaliza effective_status da Meta para o modelo interno. */
-export function normalizeMetaStatus(effective?: string): 'IN_REVIEW' | 'ACTIVE' | 'PAUSED' | 'REJECTED' | 'COMPLETED' | 'ERROR' | 'SCHEDULED' | 'UNKNOWN' {
+export function normalizeMetaStatus(
+  effective?: string,
+): 'IN_REVIEW' | 'ACTIVE' | 'PAUSED' | 'REJECTED' | 'COMPLETED' | 'ERROR' | 'SCHEDULED' | 'UNKNOWN' {
   switch (effective) {
     case 'PENDING_REVIEW':
     case 'IN_PROCESS':

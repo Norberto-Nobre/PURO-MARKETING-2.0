@@ -13,7 +13,12 @@ function MfaGate({ children }: { children: React.ReactNode }) {
   const [code, setCode] = useState('');
   const [err, setErr] = useState<string | null>(null);
   if (loading || !me) return <LoadingBlock />;
-  if (!me.user.internalRoles.length) return <Alert tone="error" title="Sem acesso">Esta área é reservada à equipa da Puro Marketing.</Alert>;
+  if (!me.user.internalRoles.length)
+    return (
+      <Alert tone="error" title="Sem acesso">
+        Esta área é reservada à equipa da Puro Marketing.
+      </Alert>
+    );
   if (me.user.mfaEnabled && me.session.mfaVerified) return <>{children}</>;
   const submit = async () => {
     setErr(null);
@@ -27,14 +32,37 @@ function MfaGate({ children }: { children: React.ReactNode }) {
   };
   return (
     <Card className="mx-auto max-w-md">
-      <CardHeader title={<span className="flex items-center gap-2"><ShieldCheck className="h-5 w-5 text-brand-600" /> Verificação de dois factores</span>} description="Obrigatória para aceder à administração." />
+      <CardHeader
+        title={
+          <span className="flex items-center gap-2">
+            <ShieldCheck className="h-5 w-5 text-brand-600" /> Verificação de dois factores
+          </span>
+        }
+        description="Obrigatória para aceder à administração."
+      />
       <CardBody className="space-y-4">
         {err && <Alert tone="error">{err}</Alert>}
-        {!me.user.mfaEnabled && !setup && <Button onClick={async () => setSetup(await api.post('/auth/mfa/setup'))}>Configurar MFA</Button>}
-        {setup && <><p className="text-sm">Chave para a aplicação autenticadora:</p><code className="block break-all rounded bg-slate-100 p-2 text-xs">{setup.secret}</code></>}
+        {!me.user.mfaEnabled && !setup && (
+          <Button onClick={async () => setSetup(await api.post('/auth/mfa/setup'))}>Configurar MFA</Button>
+        )}
+        {setup && (
+          <>
+            <p className="text-sm">Chave para a aplicação autenticadora:</p>
+            <code className="block break-all rounded bg-slate-100 p-2 text-xs">{setup.secret}</code>
+          </>
+        )}
         {(me.user.mfaEnabled || setup) && (
           <>
-            <Field label="Código de 6 dígitos" htmlFor="code"><Input id="code" inputMode="numeric" autoComplete="one-time-code" maxLength={6} value={code} onChange={(e) => setCode(e.target.value)} /></Field>
+            <Field label="Código de 6 dígitos" htmlFor="code">
+              <Input
+                id="code"
+                inputMode="numeric"
+                autoComplete="one-time-code"
+                maxLength={6}
+                value={code}
+                onChange={(e) => setCode(e.target.value)}
+              />
+            </Field>
             <Button onClick={submit}>Confirmar</Button>
           </>
         )}

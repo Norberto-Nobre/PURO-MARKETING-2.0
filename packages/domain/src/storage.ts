@@ -27,7 +27,8 @@ export class LocalStorage implements StorageDriver {
   private resolve(key: string) {
     if (!KEY_RE.test(key)) throw new DomainError('BAD_KEY', 'Chave de armazenamento inválida', 400);
     const p = path.resolve(this.root, key);
-    if (!p.startsWith(path.resolve(this.root) + path.sep)) throw new DomainError('BAD_KEY', 'Chave inválida', 400);
+    if (!p.startsWith(path.resolve(this.root) + path.sep))
+      throw new DomainError('BAD_KEY', 'Chave inválida', 400);
     return p;
   }
   async put(orgId: string, bytes: Buffer, ext: string) {
@@ -51,7 +52,15 @@ export class LocalStorage implements StorageDriver {
 export class S3Storage implements StorageDriver {
   readonly name = 's3' as const;
   private client: S3Client;
-  constructor(private readonly o: { endpoint?: string; region?: string; bucket: string; accessKeyId: string; secretAccessKey: string }) {
+  constructor(
+    private readonly o: {
+      endpoint?: string;
+      region?: string;
+      bucket: string;
+      accessKeyId: string;
+      secretAccessKey: string;
+    },
+  ) {
     this.client = new S3Client({
       endpoint: o.endpoint,
       region: o.region ?? 'auto',
@@ -61,7 +70,9 @@ export class S3Storage implements StorageDriver {
   }
   async put(orgId: string, bytes: Buffer, ext: string, mime: string) {
     const key = `org_${orgId.toLowerCase().replace(/[^a-z0-9]/g, '')}/${randomUUID()}.${ext}`;
-    await this.client.send(new PutObjectCommand({ Bucket: this.o.bucket, Key: key, Body: bytes, ContentType: mime }));
+    await this.client.send(
+      new PutObjectCommand({ Bucket: this.o.bucket, Key: key, Body: bytes, ContentType: mime }),
+    );
     return key;
   }
   async get(key: string) {
@@ -72,7 +83,9 @@ export class S3Storage implements StorageDriver {
     await this.client.send(new DeleteObjectCommand({ Bucket: this.o.bucket, Key: key }));
   }
   async signedUrl(key: string, seconds: number) {
-    return getSignedUrl(this.client, new GetObjectCommand({ Bucket: this.o.bucket, Key: key }), { expiresIn: Math.min(seconds, 900) });
+    return getSignedUrl(this.client, new GetObjectCommand({ Bucket: this.o.bucket, Key: key }), {
+      expiresIn: Math.min(seconds, 900),
+    });
   }
 }
 
@@ -85,9 +98,12 @@ export interface SniffResult {
 /** Validação por assinatura binária (magic bytes) — nunca pelo nome/MIME declarado pelo cliente. */
 export function sniffMedia(b: Buffer): SniffResult | null {
   if (b.length < 12) return null;
-  if (b[0] === 0xff && b[1] === 0xd8 && b[2] === 0xff) return { mime: 'image/jpeg', ext: 'jpg', type: 'IMAGE' };
-  if (b.subarray(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]))) return { mime: 'image/png', ext: 'png', type: 'IMAGE' };
-  if (b.subarray(0, 4).toString('ascii') === 'RIFF' && b.subarray(8, 12).toString('ascii') === 'WEBP') return { mime: 'image/webp', ext: 'webp', type: 'IMAGE' };
+  if (b[0] === 0xff && b[1] === 0xd8 && b[2] === 0xff)
+    return { mime: 'image/jpeg', ext: 'jpg', type: 'IMAGE' };
+  if (b.subarray(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])))
+    return { mime: 'image/png', ext: 'png', type: 'IMAGE' };
+  if (b.subarray(0, 4).toString('ascii') === 'RIFF' && b.subarray(8, 12).toString('ascii') === 'WEBP')
+    return { mime: 'image/webp', ext: 'webp', type: 'IMAGE' };
   if (b.subarray(4, 8).toString('ascii') === 'ftyp') {
     const brand = b.subarray(8, 12).toString('ascii');
     if (brand === 'qt  ') return { mime: 'video/quicktime', ext: 'mov', type: 'VIDEO' };
@@ -105,7 +121,8 @@ export function imageSize(b: Buffer): { width: number; height: number } | null {
       if (b[i] !== 0xff) return null;
       const marker = b[i + 1];
       const len = b.readUInt16BE(i + 2);
-      if (marker >= 0xc0 && marker <= 0xcf && ![0xc4, 0xc8, 0xcc].includes(marker)) return { height: b.readUInt16BE(i + 5), width: b.readUInt16BE(i + 7) };
+      if (marker >= 0xc0 && marker <= 0xcf && ![0xc4, 0xc8, 0xcc].includes(marker))
+        return { height: b.readUInt16BE(i + 5), width: b.readUInt16BE(i + 7) };
       i += 2 + len;
     }
   }
@@ -126,7 +143,9 @@ export function assertSafeImportUrl(raw: string): URL {
   if (u.port && u.port !== '443') throw new DomainError('BAD_URL', 'Porta não permitida', 400);
   if (u.username || u.password) throw new DomainError('BAD_URL', 'Credenciais no URL não permitidas', 400);
   const h = u.hostname.replace(/^\[|\]$/g, '');
-  if (/^(localhost|.*\.local|.*\.internal)$/i.test(h)) throw new DomainError('BAD_URL', 'Destino não permitido', 400);
-  if (/^\d+\.\d+\.\d+\.\d+$/.test(h) || h.includes(':')) throw new DomainError('BAD_URL', 'Endereços IP literais não permitidos', 400);
+  if (/^(localhost|.*\.local|.*\.internal)$/i.test(h))
+    throw new DomainError('BAD_URL', 'Destino não permitido', 400);
+  if (/^\d+\.\d+\.\d+\.\d+$/.test(h) || h.includes(':'))
+    throw new DomainError('BAD_URL', 'Endereços IP literais não permitidos', 400);
   return u;
 }

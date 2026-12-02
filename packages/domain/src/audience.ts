@@ -21,7 +21,14 @@ export interface AudiencePayload {
   templateSlug: string;
   templateVersionId: string | null;
   objective: Objective;
-  geo: { mode: GeoMode; country: 'AO'; province?: string | null; radiusKm?: number | null; latitude?: number; longitude?: number };
+  geo: {
+    mode: GeoMode;
+    country: 'AO';
+    province?: string | null;
+    radiusKm?: number | null;
+    latitude?: number;
+    longitude?: number;
+  };
   ageMin: 18;
   strategy: 'BROAD_GEO' | 'BROAD_COUNTRY';
   regulated: RegulatedCategory;
@@ -30,7 +37,15 @@ export interface AudiencePayload {
   providerRules: Record<string, unknown>;
 }
 
-const REVIEW: RegulatedCategory[] = ['HOUSING', 'EMPLOYMENT', 'CREDIT', 'HEALTH', 'POLITICAL', 'ALCOHOL', 'FINANCIAL_PRODUCTS'];
+const REVIEW: RegulatedCategory[] = [
+  'HOUSING',
+  'EMPLOYMENT',
+  'CREDIT',
+  'HEALTH',
+  'POLITICAL',
+  'ALCOHOL',
+  'FINANCIAL_PRODUCTS',
+];
 
 export function buildAudiencePayload(input: {
   template: TemplateData | null;
@@ -53,12 +68,20 @@ export function buildAudiencePayload(input: {
     mode = 'PROVINCE';
     radiusKm = null;
   }
-  if (regulated === 'HOUSING' || regulated === 'EMPLOYMENT' || regulated === 'CREDIT' || regulated === 'FINANCIAL_PRODUCTS') {
+  if (
+    regulated === 'HOUSING' ||
+    regulated === 'EMPLOYMENT' ||
+    regulated === 'CREDIT' ||
+    regulated === 'FINANCIAL_PRODUCTS'
+  ) {
     // Categorias especiais: raio mínimo e sem segmentação detalhada (políticas de anúncios das plataformas).
     if (mode === 'NEARBY') radiusKm = Math.max(radiusKm ?? 25, 25);
-    warnings.push('Categoria especial: segmentação limitada pelas políticas da plataforma; revisão especial obrigatória.');
+    warnings.push(
+      'Categoria especial: segmentação limitada pelas políticas da plataforma; revisão especial obrigatória.',
+    );
   }
-  if (t && !t.objectives.includes(input.objective)) warnings.push('Objectivo fora dos recomendados para este tipo de negócio.');
+  if (t && !t.objectives.includes(input.objective))
+    warnings.push('Objectivo fora dos recomendados para este tipo de negócio.');
   const geo: AudiencePayload['geo'] = { mode, country: 'AO' };
   if (mode === 'PROVINCE') geo.province = input.geoProvince ?? input.profile.province;
   if (mode === 'NEARBY') {

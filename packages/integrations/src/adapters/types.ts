@@ -1,4 +1,12 @@
-import { Destination, GeoMode, Objective, Provider, ProviderCapabilities, RegulatedCategory, AdFormat } from '@pm2/contracts';
+import {
+  Destination,
+  GeoMode,
+  Objective,
+  Provider,
+  ProviderCapabilities,
+  RegulatedCategory,
+  AdFormat,
+} from '@pm2/contracts';
 
 export type AdapterMode = 'real' | 'mock' | 'unavailable';
 
@@ -27,7 +35,14 @@ export interface PublishContext {
   lifetimeBudgetMinor: number;
   startTime: Date;
   endTime: Date;
-  geo: { mode: GeoMode; country: 'AO'; province?: string | null; latitude?: number; longitude?: number; radiusKm?: number | null };
+  geo: {
+    mode: GeoMode;
+    country: 'AO';
+    province?: string | null;
+    latitude?: number;
+    longitude?: number;
+    radiusKm?: number | null;
+  };
   regulated: RegulatedCategory;
   scheduleMode: 'AUTO' | 'BUSINESS_HOURS' | 'CUSTOM';
 }
@@ -57,7 +72,8 @@ export interface PublishResult {
 
 export interface ExternalStatus {
   /** Estado normalizado para a máquina interna. */
-  normalized: 'IN_REVIEW' | 'ACTIVE' | 'PAUSED' | 'REJECTED' | 'COMPLETED' | 'ERROR' | 'SCHEDULED' | 'UNKNOWN';
+  normalized:
+    'IN_REVIEW' | 'ACTIVE' | 'PAUSED' | 'REJECTED' | 'COMPLETED' | 'ERROR' | 'SCHEDULED' | 'UNKNOWN';
   effectiveStatus?: string;
   reviewFeedback?: unknown;
   issues?: unknown;
@@ -109,7 +125,10 @@ export interface AdPlatformAdapter {
 }
 
 export class AdapterUnavailableError extends Error {
-  constructor(public readonly provider: Provider, reason: string) {
+  constructor(
+    public readonly provider: Provider,
+    reason: string,
+  ) {
     super(`${provider}: ${reason}`);
     this.name = 'AdapterUnavailableError';
   }

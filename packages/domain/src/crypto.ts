@@ -17,7 +17,10 @@ export function keyRingFromEnv(current?: string, previous?: string): KeyRing {
     return key;
   };
   if (!current) throw new Error('TOKEN_ENCRYPTION_KEY não configurada');
-  return { current: { version: 2, key: parse(current) }, previous: previous ? { version: 1, key: parse(previous) } : undefined };
+  return {
+    current: { version: 2, key: parse(current) },
+    previous: previous ? { version: 1, key: parse(previous) } : undefined,
+  };
 }
 
 export function encryptSecret(ring: KeyRing, plaintext: string, context: string): string {

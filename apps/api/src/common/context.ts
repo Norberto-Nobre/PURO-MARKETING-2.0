@@ -20,7 +20,12 @@ export interface OrgContext {
   id: string;
   role: OrgRole;
 }
-export type AppRequest = Request & { user?: AuthUser; session?: AuthSession; org?: OrgContext; rawBody?: Buffer };
+export type AppRequest = Request & {
+  user?: AuthUser;
+  session?: AuthSession;
+  org?: OrgContext;
+  rawBody?: Buffer;
+};
 
 export const IS_PUBLIC = 'isPublic';
 export const Public = () => SetMetadata(IS_PUBLIC, true);
@@ -31,9 +36,18 @@ export const PERMISSIONS = 'permissions';
 export const RequirePermissions = (...p: Permission[]) => SetMetadata(PERMISSIONS, p);
 export const ORG_ROLES = 'orgRoles';
 /** Exige organização activa com membership verificada; opcionalmente papéis mínimos. */
-export const RequireOrg = (...roles: OrgRole[]) => SetMetadata(ORG_ROLES, roles.length ? roles : ['OWNER', 'ADMIN', 'COLLABORATOR']);
+export const RequireOrg = (...roles: OrgRole[]) =>
+  SetMetadata(ORG_ROLES, roles.length ? roles : ['OWNER', 'ADMIN', 'COLLABORATOR']);
 
-export const CurrentUser = createParamDecorator((_: unknown, ctx: ExecutionContext) => (ctx.switchToHttp().getRequest() as AppRequest).user!);
-export const CurrentSession = createParamDecorator((_: unknown, ctx: ExecutionContext) => (ctx.switchToHttp().getRequest() as AppRequest).session!);
-export const CurrentOrg = createParamDecorator((_: unknown, ctx: ExecutionContext) => (ctx.switchToHttp().getRequest() as AppRequest).org!);
-export const ClientIp = createParamDecorator((_: unknown, ctx: ExecutionContext) => (ctx.switchToHttp().getRequest() as AppRequest).ip ?? null);
+export const CurrentUser = createParamDecorator(
+  (_: unknown, ctx: ExecutionContext) => (ctx.switchToHttp().getRequest() as AppRequest).user!,
+);
+export const CurrentSession = createParamDecorator(
+  (_: unknown, ctx: ExecutionContext) => (ctx.switchToHttp().getRequest() as AppRequest).session!,
+);
+export const CurrentOrg = createParamDecorator(
+  (_: unknown, ctx: ExecutionContext) => (ctx.switchToHttp().getRequest() as AppRequest).org!,
+);
+export const ClientIp = createParamDecorator(
+  (_: unknown, ctx: ExecutionContext) => (ctx.switchToHttp().getRequest() as AppRequest).ip ?? null,
+);

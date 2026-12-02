@@ -25,14 +25,24 @@ export class PrismaFakeChargeStore implements FakeChargeStore {
     const r = await this.db.platformSetting.findUnique({ where: { key: `fake_charge:${id}` } });
     return (r?.value as any) ?? null;
   }
-  async set(id: string, v: { status: PaymentStatus; amountMinor: number; merchantTransactionId: string; method: PaymentMethod }) {
-    await this.db.platformSetting.upsert({ where: { key: `fake_charge:${id}` }, update: { value: v as any }, create: { key: `fake_charge:${id}`, value: v as any } });
+  async set(
+    id: string,
+    v: { status: PaymentStatus; amountMinor: number; merchantTransactionId: string; method: PaymentMethod },
+  ) {
+    await this.db.platformSetting.upsert({
+      where: { key: `fake_charge:${id}` },
+      update: { value: v as any },
+      create: { key: `fake_charge:${id}`, value: v as any },
+    });
   }
 }
 
 export class UnconfiguredPaymentProvider implements PaymentProvider {
   readonly name = 'APPYPAY' as const;
-  constructor(readonly environment: 'sandbox' | 'production', private readonly missing: string[]) {}
+  constructor(
+    readonly environment: 'sandbox' | 'production',
+    private readonly missing: string[],
+  ) {}
   enabledMethods(): PaymentMethod[] {
     return [];
   }
@@ -45,7 +55,11 @@ export class UnconfiguredPaymentProvider implements PaymentProvider {
 }
 
 export function buildPaymentProvider(cfg: AppConfig, db: PrismaClient): PaymentProvider {
-  if (cfg.paymentProvider === 'fake') return new FakePaymentProvider(new PrismaFakeChargeStore(db), { appEnv: cfg.APP_ENV, nodeEnv: cfg.NODE_ENV });
+  if (cfg.paymentProvider === 'fake')
+    return new FakePaymentProvider(new PrismaFakeChargeStore(db), {
+      appEnv: cfg.APP_ENV,
+      nodeEnv: cfg.NODE_ENV,
+    });
   if (!cfg.appypay.configured) return new UnconfiguredPaymentProvider(cfg.APPYPAY_ENV, cfg.appypay.missing);
   return new AppyPayClient({
     environment: cfg.APPYPAY_ENV,
@@ -66,10 +80,19 @@ class MetaUnconfiguredAdapter implements AdPlatformAdapter {
     return META_CAPABILITIES;
   }
   private fail(): never {
-    throw new AdapterUnavailableError('META', `CONFIGURADA MAS INCOMPLETA — falta: ${this.missing.join(', ')}`);
+    throw new AdapterUnavailableError(
+      'META',
+      `CONFIGURADA MAS INCOMPLETA — falta: ${this.missing.join(', ')}`,
+    );
   }
   async validate() {
-    return [{ code: 'META_NOT_CONFIGURED', message: `Meta não configurada: ${this.missing.join(', ')}`, blocking: true }];
+    return [
+      {
+        code: 'META_NOT_CONFIGURED',
+        message: `Meta não configurada: ${this.missing.join(', ')}`,
+        blocking: true,
+      },
+    ];
   }
   async estimate() {
     return null;
@@ -98,19 +121,34 @@ export function buildAdapterFactory(cfg: AppConfig): AdapterFactory {
   let meta: AdPlatformAdapter;
   if (cfg.metaProvider === 'mock') meta = new MockMetaAdapter();
   else if (cfg.META_SYSTEM_USER_TOKEN && cfg.META_GRAPH_API_VERSION) {
-    meta = new MetaAdsAdapter(new GraphClient({ version: cfg.META_GRAPH_API_VERSION, accessToken: cfg.META_SYSTEM_USER_TOKEN, appSecret: cfg.FB_APP_SECRET }));
+    meta = new MetaAdsAdapter(
+      new GraphClient({
+        version: cfg.META_GRAPH_API_VERSION,
+        accessToken: cfg.META_SYSTEM_USER_TOKEN,
+        appSecret: cfg.FB_APP_SECRET,
+      }),
+    );
   } else meta = new MetaUnconfiguredAdapter(cfg.meta.missing);
   const others: Record<string, AdPlatformAdapter> = {
     GOOGLE: new UnavailableAdapter('GOOGLE'),
     TIKTOK: new UnavailableAdapter('TIKTOK'),
     LINKEDIN: new UnavailableAdapter('LINKEDIN'),
   };
-  return (provider: string) => (provider === 'META' ? meta : (others[provider as Exclude<Provider, 'META'>] ?? new UnavailableAdapter('GOOGLE')));
+  return (provider: string) =>
+    provider === 'META'
+      ? meta
+      : (others[provider as Exclude<Provider, 'META'>] ?? new UnavailableAdapter('GOOGLE'));
 }
 
 export function buildStorage(cfg: AppConfig): StorageDriver {
   if (cfg.STORAGE_DRIVER === 's3') {
-    return new S3Storage({ endpoint: cfg.S3_ENDPOINT, region: cfg.S3_REGION, bucket: cfg.S3_BUCKET!, accessKeyId: cfg.S3_ACCESS_KEY_ID!, secretAccessKey: cfg.S3_SECRET_ACCESS_KEY! });
+    return new S3Storage({
+      endpoint: cfg.S3_ENDPOINT,
+      region: cfg.S3_REGION,
+      bucket: cfg.S3_BUCKET!,
+      accessKeyId: cfg.S3_ACCESS_KEY_ID!,
+      secretAccessKey: cfg.S3_SECRET_ACCESS_KEY!,
+    });
   }
   return new LocalStorage(cfg.STORAGE_LOCAL_PATH ?? path.resolve(process.cwd(), '../../storage'));
 }

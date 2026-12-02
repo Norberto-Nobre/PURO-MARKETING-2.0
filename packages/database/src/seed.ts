@@ -4,7 +4,13 @@
  */
 import { PrismaClient } from '@prisma/client';
 import argon2 from 'argon2';
-import { BUSINESS_CATALOG, InternalRoleLabels, InternalRoles, Permissions, RolePermissions } from '@pm2/contracts';
+import {
+  BUSINESS_CATALOG,
+  InternalRoleLabels,
+  InternalRoles,
+  Permissions,
+  RolePermissions,
+} from '@pm2/contracts';
 import { createHash } from 'crypto';
 
 export async function seedCore(prisma: PrismaClient): Promise<{ templates: number; roles: number }> {
@@ -52,9 +58,14 @@ export async function seedCore(prisma: PrismaClient): Promise<{ templates: numbe
       },
     };
     const hash = createHash('sha256').update(JSON.stringify(data)).digest('hex');
-    const existing = await prisma.audienceTemplate.findUnique({ where: { slug: t.slug }, include: { versions: { orderBy: { version: 'desc' }, take: 1 } } });
+    const existing = await prisma.audienceTemplate.findUnique({
+      where: { slug: t.slug },
+      include: { versions: { orderBy: { version: 'desc' }, take: 1 } },
+    });
     if (!existing) {
-      const tpl = await prisma.audienceTemplate.create({ data: { slug: t.slug, name: t.name, category: t.category, status: 'PUBLISHED' } });
+      const tpl = await prisma.audienceTemplate.create({
+        data: { slug: t.slug, name: t.name, category: t.category, status: 'PUBLISHED' },
+      });
       const v = await prisma.audienceTemplateVersion.create({
         data: { templateId: tpl.id, version: 1, data: { ...data, seedHash: hash }, publishedAt: new Date() },
       });
@@ -66,13 +77,22 @@ export async function seedCore(prisma: PrismaClient): Promise<{ templates: numbe
   await prisma.plan.upsert({
     where: { key: 'essencial' },
     update: {},
-    create: { key: 'essencial', name: 'Essencial (ilustrativo)', priceMinor: null, aiCredits: 0, illustrative: true },
+    create: {
+      key: 'essencial',
+      name: 'Essencial (ilustrativo)',
+      priceMinor: null,
+      aiCredits: 0,
+      illustrative: true,
+    },
   });
 
   await prisma.platformSetting.upsert({
     where: { key: 'kill_switch' },
     update: {},
-    create: { key: 'kill_switch', value: { GLOBAL: false, META: false, GOOGLE: false, TIKTOK: false, LINKEDIN: false } },
+    create: {
+      key: 'kill_switch',
+      value: { GLOBAL: false, META: false, GOOGLE: false, TIKTOK: false, LINKEDIN: false },
+    },
   });
 
   return { templates: await prisma.audienceTemplate.count(), roles: await prisma.role.count() };
@@ -110,7 +130,12 @@ export async function seedDemo(prisma: PrismaClient): Promise<void> {
   const admin = await prisma.user.upsert({
     where: { email: 'admin.demo@pm2.local' },
     update: {},
-    create: { email: 'admin.demo@pm2.local', name: 'Admin Demo', passwordHash: hash, emailVerifiedAt: new Date() },
+    create: {
+      email: 'admin.demo@pm2.local',
+      name: 'Admin Demo',
+      passwordHash: hash,
+      emailVerifiedAt: new Date(),
+    },
   });
   const superRole = await prisma.role.findUniqueOrThrow({ where: { key: 'SUPER_ADMIN' } });
   await prisma.userRole.upsert({
@@ -122,7 +147,12 @@ export async function seedDemo(prisma: PrismaClient): Promise<void> {
   const client = await prisma.user.upsert({
     where: { email: 'cliente.demo@pm2.local' },
     update: {},
-    create: { email: 'cliente.demo@pm2.local', name: 'Cliente Demo', passwordHash: hash, emailVerifiedAt: new Date() },
+    create: {
+      email: 'cliente.demo@pm2.local',
+      name: 'Cliente Demo',
+      passwordHash: hash,
+      emailVerifiedAt: new Date(),
+    },
   });
   const existing = await prisma.membership.findFirst({ where: { userId: client.id } });
   if (!existing) {

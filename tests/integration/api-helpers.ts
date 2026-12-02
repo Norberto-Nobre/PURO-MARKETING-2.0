@@ -43,7 +43,9 @@ export class Client {
     return this.store(await this.apply(request(this.app.getHttpServer()).get(url)));
   }
   async post(url: string, body: unknown = {}, opts: { csrf?: boolean } = {}) {
-    return this.store(await this.apply(request(this.app.getHttpServer()).post(url), opts.csrf !== false).send(body as object));
+    return this.store(
+      await this.apply(request(this.app.getHttpServer()).post(url), opts.csrf !== false).send(body as object),
+    );
   }
   async patch(url: string, body: unknown = {}) {
     return this.store(await this.apply(request(this.app.getHttpServer()).patch(url)).send(body as object));
@@ -52,7 +54,9 @@ export class Client {
     return this.store(await this.apply(request(this.app.getHttpServer()).put(url)).send(body as object));
   }
   async upload(url: string, buf: Buffer, filename: string) {
-    return this.store(await this.apply(request(this.app.getHttpServer()).post(url)).attach('file', buf, filename));
+    return this.store(
+      await this.apply(request(this.app.getHttpServer()).post(url)).attach('file', buf, filename),
+    );
   }
 }
 
@@ -61,9 +65,16 @@ export async function registerAndLogin(app: INestApplication, opts: { verify?: b
   n++;
   const email = `cliente${n}.${Date.now()}@teste.ao`;
   const c = await new Client(app).init();
-  const reg = await c.post('/api/auth/register', { name: 'Cliente Teste', email, password: 'SenhaForte123', organizationName: `Empresa ${n}`, acceptTerms: true });
+  const reg = await c.post('/api/auth/register', {
+    name: 'Cliente Teste',
+    email,
+    password: 'SenhaForte123',
+    organizationName: `Empresa ${n}`,
+    acceptTerms: true,
+  });
   if (reg.status !== 201) throw new Error('register failed ' + JSON.stringify(reg.body));
-  if (opts.verify !== false) await prisma.user.update({ where: { email }, data: { emailVerifiedAt: new Date() } });
+  if (opts.verify !== false)
+    await prisma.user.update({ where: { email }, data: { emailVerifiedAt: new Date() } });
   const login = await c.post('/api/auth/login', { email, password: 'SenhaForte123' });
   if (login.status !== 200) throw new Error('login failed ' + JSON.stringify(login.body));
   const me = await c.get('/api/auth/me');
@@ -79,8 +90,15 @@ export async function makeAdmin(app: INestApplication, roles: string[] = ['SUPER
   if (withMfa) {
     secret = generateTotpSecret();
     const ring = keyRingFromEnv(process.env.TOKEN_ENCRYPTION_KEY);
-    await prisma.user.update({ where: { id: userId }, data: { mfaSecretEnc: encryptSecret(ring, secret, `mfa:${userId}`), mfaEnabledAt: new Date() } });
-    const login = await c.post('/api/auth/login', { email, password: 'SenhaForte123', mfaCode: totp(secret) });
+    await prisma.user.update({
+      where: { id: userId },
+      data: { mfaSecretEnc: encryptSecret(ring, secret, `mfa:${userId}`), mfaEnabledAt: new Date() },
+    });
+    const login = await c.post('/api/auth/login', {
+      email,
+      password: 'SenhaForte123',
+      mfaCode: totp(secret),
+    });
     if (login.status !== 200) throw new Error('admin login failed ' + JSON.stringify(login.body));
   }
   c.orgId = undefined;

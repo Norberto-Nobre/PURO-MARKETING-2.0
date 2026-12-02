@@ -10,7 +10,8 @@ export default async function globalSetup() {
   execSync('npx prisma migrate deploy', { cwd, env, stdio: 'pipe' });
   // Nota: o Playwright arranca os webServers ANTES deste setup — não limpar o Redis aqui (apagaria os agendamentos do worker).
   // Limpa dados (BD de teste) mantendo migrations; depois seed idempotente.
-  execSync(`node -e "
+  execSync(
+    `node -e "
     const { PrismaClient, assertTestDatabase } = require('./dist/index.js');
     (async () => {
       assertTestDatabase(process.env.DATABASE_URL);
@@ -23,6 +24,8 @@ export default async function globalSetup() {
       }, { timeout: 60000 });
       await p.\\$disconnect();
     })().catch((e) => { console.error(e); process.exit(1); });
-  "`, { cwd, env, stdio: 'inherit' });
+  "`,
+    { cwd, env, stdio: 'inherit' },
+  );
   execSync('node dist/seed.js', { cwd, env, stdio: 'inherit' });
 }

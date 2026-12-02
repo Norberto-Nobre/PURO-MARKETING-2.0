@@ -3,7 +3,8 @@ import './globals.css';
 
 export const metadata: Metadata = {
   title: { default: 'PM2.0 — Puro Marketing', template: '%s · PM2.0' },
-  description: 'Publicidade nas redes sociais em dois passos, paga em kwanzas, avaliada pela equipa Puro Marketing.',
+  description:
+    'Publicidade nas redes sociais em dois passos, paga em kwanzas, avaliada pela equipa Puro Marketing.',
 };
 export const viewport: Viewport = { width: 'device-width', initialScale: 1, themeColor: '#312e81' };
 

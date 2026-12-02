@@ -1,4 +1,20 @@
-import { BarChart3, Bell, CreditCard, FolderOpen, Gauge, HelpCircle, Link2, Megaphone, MessagesSquare, Package, PlusCircle, Settings, Sparkles, Store, Users } from 'lucide-react';
+import {
+  BarChart3,
+  Bell,
+  CreditCard,
+  FolderOpen,
+  Gauge,
+  HelpCircle,
+  Link2,
+  Megaphone,
+  MessagesSquare,
+  Package,
+  PlusCircle,
+  Settings,
+  Sparkles,
+  Store,
+  Users,
+} from 'lucide-react';
 import type { NavItem } from './shell';
 
 export const CLIENT_NAV: NavItem[] = [

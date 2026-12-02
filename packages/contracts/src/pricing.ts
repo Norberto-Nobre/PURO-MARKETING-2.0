@@ -36,7 +36,10 @@ export interface Quote {
 }
 
 export class QuoteValidationError extends Error {
-  constructor(public readonly field: string, message: string) {
+  constructor(
+    public readonly field: string,
+    message: string,
+  ) {
     super(message);
     this.name = 'QuoteValidationError';
   }
@@ -53,8 +56,10 @@ export function computeQuote(input: QuoteInput, rule: FeeRuleInput): Quote {
     throw new QuoteValidationError('dailyMinor', 'O valor diário está acima do máximo permitido');
   if (!isValidDateString(startDate)) throw new QuoteValidationError('startDate', 'Data de início inválida');
   if (!isValidDateString(endDate)) throw new QuoteValidationError('endDate', 'Data de fim inválida');
-  if (startDate < today) throw new QuoteValidationError('startDate', 'A data de início não pode estar no passado');
-  if (endDate < startDate) throw new QuoteValidationError('endDate', 'A data de fim deve ser igual ou posterior ao início');
+  if (startDate < today)
+    throw new QuoteValidationError('startDate', 'A data de início não pode estar no passado');
+  if (endDate < startDate)
+    throw new QuoteValidationError('endDate', 'A data de fim deve ser igual ou posterior ao início');
   const days = inclusiveDays(startDate, endDate);
   if (days > rule.maxDays) throw new QuoteValidationError('endDate', `Duração máxima: ${rule.maxDays} dias`);
 
@@ -63,7 +68,8 @@ export function computeQuote(input: QuoteInput, rule: FeeRuleInput): Quote {
   const taxBase = rule.taxBase === 'FEE' ? feeMinor : mediaMinor + feeMinor;
   const taxMinor = applyBps(taxBase, rule.taxBps);
   const totalMinor = mediaMinor + feeMinor + taxMinor;
-  if (!Number.isSafeInteger(totalMinor)) throw new QuoteValidationError('dailyMinor', 'Montante demasiado elevado');
+  if (!Number.isSafeInteger(totalMinor))
+    throw new QuoteValidationError('dailyMinor', 'Montante demasiado elevado');
   return {
     days,
     dailyMinor,

@@ -2,7 +2,13 @@ import { Body, Controller, Get, HttpCode, Inject, Param, Post, Query } from '@ne
 import { ApiTags } from '@nestjs/swagger';
 import { topupSchema } from '@pm2/contracts';
 import { n } from '@pm2/database';
-import { DomainError, createPaymentIntentTx, dispatchCharge, ledgerBalances, verifyAndSettle } from '@pm2/domain';
+import {
+  DomainError,
+  createPaymentIntentTx,
+  dispatchCharge,
+  ledgerBalances,
+  verifyAndSettle,
+} from '@pm2/domain';
 import { PaymentProvider } from '@pm2/integrations';
 import { Throttle } from '@nestjs/throttler';
 import { AuthUser, CurrentOrg, CurrentUser, OrgContext, RequireOrg } from '../../common/context';
@@ -11,18 +17,31 @@ import { PAYMENT_PROVIDER } from '../../common/tokens';
 import { Z } from '../../common/zod.pipe';
 import { serializeIntent } from '../campaigns/campaigns.controller';
 
-const TYPE_LABEL: Record<string, string> = { TOPUP: 'Carregamento', RESERVE: 'Reserva para campanha', CONSUME: 'Consumo', RELEASE: 'Libertação', ADJUSTMENT: 'Ajuste' };
+const TYPE_LABEL: Record<string, string> = {
+  TOPUP: 'Carregamento',
+  RESERVE: 'Reserva para campanha',
+  CONSUME: 'Consumo',
+  RELEASE: 'Libertação',
+  ADJUSTMENT: 'Ajuste',
+};
 
 @ApiTags('wallet')
 @RequireOrg()
 @Controller()
 export class WalletController {
-  constructor(private readonly db: PrismaService, @Inject(PAYMENT_PROVIDER) private readonly payments: PaymentProvider) {}
+  constructor(
+    private readonly db: PrismaService,
+    @Inject(PAYMENT_PROVIDER) private readonly payments: PaymentProvider,
+  ) {}
 
   @Get('wallet')
   async wallet(@CurrentOrg() org: OrgContext) {
     const b = await ledgerBalances(this.db, org.id);
-    const pending = await this.db.paymentIntent.aggregate({ where: { organizationId: org.id, status: { in: ['PENDING', 'UNKNOWN', 'CREATED'] } }, _sum: { amountMinor: true }, _count: true });
+    const pending = await this.db.paymentIntent.aggregate({
+      where: { organizationId: org.id, status: { in: ['PENDING', 'UNKNOWN', 'CREATED'] } },
+      _sum: { amountMinor: true },
+      _count: true,
+    });
     return {
       currency: 'AOA',
       availableMinor: b.available,
@@ -31,14 +50,26 @@ export class WalletController {
       pendingCount: pending._count,
       paymentMethods: this.payments.enabledMethods(),
       paymentEnvironment: this.payments.environment,
-      disclaimer: 'Crédito pré-pago para serviços publicitários da PM2.0. Não é conta bancária nem permite transferências.',
+      disclaimer:
+        'Crédito pré-pago para serviços publicitários da PM2.0. Não é conta bancária nem permite transferências.',
     };
   }
 
   @Get('wallet/transactions')
   async transactions(@CurrentOrg() org: OrgContext, @Query('page') page = '1') {
     const p = Math.max(1, Math.min(1000, Number(page) || 1));
-    const rows = await this.db.$queryRaw<{ id: string; type: string; description: string; created_at: Date; reference_type: string | null; reference_id: string | null; avail: bigint | null; res: bigint | null }[]>`
+    const rows = await this.db.$queryRaw<
+      {
+        id: string;
+        type: string;
+        description: string;
+        created_at: Date;
+        reference_type: string | null;
+        reference_id: string | null;
+        avail: bigint | null;
+        res: bigint | null;
+      }[]
+    >`
       SELECT e.id, e.type, e.description, e.created_at, e.reference_type, e.reference_id,
         SUM(CASE WHEN a.code = 'CLIENT_AVAILABLE' THEN l.amount_minor ELSE 0 END) AS avail,
         SUM(CASE WHEN a.code = 'CLIENT_RESERVED' THEN l.amount_minor ELSE 0 END) AS res
@@ -46,20 +77,43 @@ export class WalletController {
       WHERE e.organization_id = ${org.id} AND a.scope_key = ${org.id}
       GROUP BY e.id, e.type, e.description, e.created_at, e.reference_type, e.reference_id
       ORDER BY e.created_at DESC LIMIT 50 OFFSET ${(p - 1) * 50}`;
-    return rows.map((r) => ({ id: r.id, type: r.type, typeLabel: TYPE_LABEL[r.type] ?? r.type, description: r.description, at: r.created_at, availableDeltaMinor: 0 - Number(r.avail ?? 0) || 0, reservedDeltaMinor: 0 - Number(r.res ?? 0) || 0 }));
+    return rows.map((r) => ({
+      id: r.id,
+      type: r.type,
+      typeLabel: TYPE_LABEL[r.type] ?? r.type,
+      description: r.description,
+      at: r.created_at,
+      availableDeltaMinor: 0 - Number(r.avail ?? 0) || 0,
+      reservedDeltaMinor: 0 - Number(r.res ?? 0) || 0,
+    }));
   }
 
   @Throttle({ default: { limit: 10, ttl: 60_000 } })
   @Post('wallet/topup')
   async topup(@CurrentUser() u: AuthUser, @CurrentOrg() org: OrgContext, @Body(Z(topupSchema)) body: any) {
-    if (org.role === 'COLLABORATOR') throw new DomainError('ROLE', 'Apenas proprietário ou administrador podem carregar saldo', 403);
-    const id = await this.db.$transaction((tx) => createPaymentIntentTx(tx, this.payments, { organizationId: org.id, userId: u.id, purpose: 'TOPUP', amountMinor: body.amountMinor, method: body.method, phoneNumber: body.phoneNumber, idempotencyKey: body.idempotencyKey }));
+    if (org.role === 'COLLABORATOR')
+      throw new DomainError('ROLE', 'Apenas proprietário ou administrador podem carregar saldo', 403);
+    const id = await this.db.$transaction((tx) =>
+      createPaymentIntentTx(tx, this.payments, {
+        organizationId: org.id,
+        userId: u.id,
+        purpose: 'TOPUP',
+        amountMinor: body.amountMinor,
+        method: body.method,
+        phoneNumber: body.phoneNumber,
+        idempotencyKey: body.idempotencyKey,
+      }),
+    );
     return serializeIntent(await dispatchCharge(this.db, this.payments, id, body.phoneNumber));
   }
 
   @Get('payments')
   async list(@CurrentOrg() org: OrgContext) {
-    const rows = await this.db.paymentIntent.findMany({ where: { organizationId: org.id }, orderBy: { createdAt: 'desc' }, take: 50 });
+    const rows = await this.db.paymentIntent.findMany({
+      where: { organizationId: org.id },
+      orderBy: { createdAt: 'desc' },
+      take: 50,
+    });
     return rows.map(serializeIntent);
   }
 
@@ -83,7 +137,18 @@ export class WalletController {
 
   @Get('receipts')
   async receipts(@CurrentOrg() org: OrgContext) {
-    const rows = await this.db.receipt.findMany({ where: { organizationId: org.id }, orderBy: { issuedAt: 'desc' }, take: 100 });
-    return rows.map((r) => ({ id: r.id, number: r.number, type: r.type, amountMinor: n(r.amountMinor), issuedAt: r.issuedAt, note: 'Recibo interno não fiscal. Documentos fiscais dependem de integração certificada.' }));
+    const rows = await this.db.receipt.findMany({
+      where: { organizationId: org.id },
+      orderBy: { issuedAt: 'desc' },
+      take: 100,
+    });
+    return rows.map((r) => ({
+      id: r.id,
+      number: r.number,
+      type: r.type,
+      amountMinor: n(r.amountMinor),
+      issuedAt: r.issuedAt,
+      note: 'Recibo interno não fiscal. Documentos fiscais dependem de integração certificada.',
+    }));
   }
 }

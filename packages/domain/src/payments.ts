@@ -1,6 +1,13 @@
 import { PaymentMethod, PaymentStatus } from '@pm2/contracts';
 import { PrismaClient, Tx, n } from '@pm2/database';
-import { ChargeResult, IntegrationError, PaymentProvider, generateMerchantTransactionId, maskPhone, sanitize } from '@pm2/integrations';
+import {
+  ChargeResult,
+  IntegrationError,
+  PaymentProvider,
+  generateMerchantTransactionId,
+  maskPhone,
+  sanitize,
+} from '@pm2/integrations';
 import { audit, notify } from './audit';
 import { onCampaignPaymentConfirmed } from './campaigns';
 import { DomainError, notFound } from './errors';
@@ -11,11 +18,27 @@ const TERMINAL_FAIL: PaymentStatus[] = ['FAILED', 'EXPIRED', 'CANCELLED'];
 export async function createPaymentIntentTx(
   tx: Tx,
   provider: PaymentProvider,
-  p: { organizationId: string; userId: string; purpose: 'TOPUP' | 'CAMPAIGN'; amountMinor: number; method: PaymentMethod; phoneNumber?: string; idempotencyKey: string; campaignId?: string; campaignVersionId?: string },
+  p: {
+    organizationId: string;
+    userId: string;
+    purpose: 'TOPUP' | 'CAMPAIGN';
+    amountMinor: number;
+    method: PaymentMethod;
+    phoneNumber?: string;
+    idempotencyKey: string;
+    campaignId?: string;
+    campaignVersionId?: string;
+  },
 ): Promise<string> {
-  if (!provider.enabledMethods().includes(p.method)) throw new DomainError('METHOD_DISABLED', `Método ${p.method} não está activado`, 422);
-  if ((p.method === 'GPO' || p.method === 'UMM') && !p.phoneNumber) throw new DomainError('PHONE_REQUIRED', 'Indique o número de telefone', 422);
-  const existing = await tx.paymentIntent.findUnique({ where: { organizationId_idempotencyKey: { organizationId: p.organizationId, idempotencyKey: p.idempotencyKey } } });
+  if (!provider.enabledMethods().includes(p.method))
+    throw new DomainError('METHOD_DISABLED', `Método ${p.method} não está activado`, 422);
+  if ((p.method === 'GPO' || p.method === 'UMM') && !p.phoneNumber)
+    throw new DomainError('PHONE_REQUIRED', 'Indique o número de telefone', 422);
+  const existing = await tx.paymentIntent.findUnique({
+    where: {
+      organizationId_idempotencyKey: { organizationId: p.organizationId, idempotencyKey: p.idempotencyKey },
+    },
+  });
   if (existing) return existing.id;
   const intent = await tx.paymentIntent.create({
     data: {
@@ -33,7 +56,15 @@ export async function createPaymentIntentTx(
       createdById: p.userId,
     },
   });
-  await audit(tx, { actorType: 'USER', actorUserId: p.userId, organizationId: p.organizationId, action: 'payment.intent_created', targetType: 'payment_intent', targetId: intent.id, data: { amount: p.amountMinor, method: p.method, purpose: p.purpose } });
+  await audit(tx, {
+    actorType: 'USER',
+    actorUserId: p.userId,
+    organizationId: p.organizationId,
+    action: 'payment.intent_created',
+    targetType: 'payment_intent',
+    targetId: intent.id,
+    data: { amount: p.amountMinor, method: p.method, purpose: p.purpose },
+  });
   return intent.id;
 }
 
@@ -41,10 +72,18 @@ export async function createPaymentIntentTx(
  * Cria a cobrança no fornecedor (fora de transacção). Em timeout o estado fica UNKNOWN e a reconciliação consulta
  * o fornecedor por merchantTransactionId — nunca se repete a criação às cegas.
  */
-export async function dispatchCharge(db: PrismaClient, provider: PaymentProvider, intentId: string, phoneNumber?: string) {
+export async function dispatchCharge(
+  db: PrismaClient,
+  provider: PaymentProvider,
+  intentId: string,
+  phoneNumber?: string,
+) {
   const intent = await db.paymentIntent.findUniqueOrThrow({ where: { id: intentId } });
   if (intent.status !== 'CREATED') return intent;
-  const claimed = await db.paymentIntent.updateMany({ where: { id: intentId, status: 'CREATED' }, data: { status: 'PENDING', attempts: { increment: 1 } } });
+  const claimed = await db.paymentIntent.updateMany({
+    where: { id: intentId, status: 'CREATED' },
+    data: { status: 'PENDING', attempts: { increment: 1 } },
+  });
   if (claimed.count === 0) return db.paymentIntent.findUniqueOrThrow({ where: { id: intentId } });
   let result: ChargeResult | undefined;
   let error: IntegrationError | undefined;
@@ -58,7 +97,10 @@ export async function dispatchCharge(db: PrismaClient, provider: PaymentProvider
       phoneNumber,
     });
   } catch (e) {
-    error = e instanceof IntegrationError ? e : new IntegrationError('Erro inesperado', 'TIMEOUT_UNKNOWN', provider.name);
+    error =
+      e instanceof IntegrationError
+        ? e
+        : new IntegrationError('Erro inesperado', 'TIMEOUT_UNKNOWN', provider.name);
   }
   await db.paymentTransaction.create({
     data: {
@@ -67,7 +109,12 @@ export async function dispatchCharge(db: PrismaClient, provider: PaymentProvider
       httpStatus: result?.httpStatus,
       providerStatus: result?.providerStatus,
       responseSanitized: (result?.raw as any) ?? undefined,
-      requestSanitized: sanitize({ merchantTransactionId: intent.merchantTransactionId, amountMinor: n(intent.amountMinor), method: intent.method, phoneNumber }) as any,
+      requestSanitized: sanitize({
+        merchantTransactionId: intent.merchantTransactionId,
+        amountMinor: n(intent.amountMinor),
+        method: intent.method,
+        phoneNumber,
+      }) as any,
       error: error?.message,
     },
   });
@@ -75,7 +122,14 @@ export async function dispatchCharge(db: PrismaClient, provider: PaymentProvider
   if (error) {
     return db.paymentIntent.update({
       where: { id: intentId },
-      data: { status: error.kind === 'VALIDATION' || error.kind === 'AUTH' || error.kind === 'PERMANENT' ? 'FAILED' : 'UNKNOWN', lastError: error.message, nextPollAt: new Date(now + 30_000) },
+      data: {
+        status:
+          error.kind === 'VALIDATION' || error.kind === 'AUTH' || error.kind === 'PERMANENT'
+            ? 'FAILED'
+            : 'UNKNOWN',
+        lastError: error.message,
+        nextPollAt: new Date(now + 30_000),
+      },
     });
   }
   const status = result!.status === 'SUCCEEDED' ? 'PENDING' : result!.status; // sucesso só após verificação dedicada
@@ -86,33 +140,60 @@ export async function dispatchCharge(db: PrismaClient, provider: PaymentProvider
       providerChargeId: result!.providerChargeId,
       referenceEntity: result!.reference?.entity,
       referenceNumber: result!.reference?.number,
-      expiresAt: result!.reference?.expiresAt ?? new Date(now + (intent.method === 'REF' ? 72 : 0.25) * 3600_000),
+      expiresAt:
+        result!.reference?.expiresAt ?? new Date(now + (intent.method === 'REF' ? 72 : 0.25) * 3600_000),
       nextPollAt: new Date(now + (result!.status === 'SUCCEEDED' ? 1_000 : 20_000)),
     },
   });
 }
 
-export type ConfirmOutcome = 'CONFIRMED' | 'ALREADY_CONFIRMED' | 'PENDING' | 'FAILED' | 'MISMATCH' | 'UNKNOWN';
+export type ConfirmOutcome =
+  'CONFIRMED' | 'ALREADY_CONFIRMED' | 'PENDING' | 'FAILED' | 'MISMATCH' | 'UNKNOWN';
 
 /**
  * Verificação servidor-servidor e crédito idempotente. Valida ID, merchantTransactionId, moeda, valor e estado
  * terminal. Concorrência: lock da linha da intenção + chave idempotente no ledger.
  */
-export async function verifyAndSettle(db: PrismaClient, provider: PaymentProvider, intentId: string, source: 'WEBHOOK' | 'POLL' | 'RECONCILE' | 'MANUAL', actorId?: string): Promise<ConfirmOutcome> {
+export async function verifyAndSettle(
+  db: PrismaClient,
+  provider: PaymentProvider,
+  intentId: string,
+  source: 'WEBHOOK' | 'POLL' | 'RECONCILE' | 'MANUAL',
+  actorId?: string,
+): Promise<ConfirmOutcome> {
   const intent = await db.paymentIntent.findUnique({ where: { id: intentId } });
   if (!intent) throw notFound('Pagamento');
   if (intent.status === 'SUCCEEDED') return 'ALREADY_CONFIRMED';
-  if (intent.provider !== provider.name) throw new DomainError('PROVIDER_MISMATCH', 'Fornecedor diferente do configurado', 409);
+  if (intent.provider !== provider.name)
+    throw new DomainError('PROVIDER_MISMATCH', 'Fornecedor diferente do configurado', 409);
   let r: ChargeResult;
   try {
-    r = await provider.getCharge({ providerChargeId: intent.providerChargeId ?? undefined, merchantTransactionId: intent.merchantTransactionId });
+    r = await provider.getCharge({
+      providerChargeId: intent.providerChargeId ?? undefined,
+      merchantTransactionId: intent.merchantTransactionId,
+    });
   } catch (e) {
-    await db.paymentTransaction.create({ data: { paymentIntentId: intentId, kind: source === 'WEBHOOK' ? 'WEBHOOK' : 'STATUS_QUERY', error: (e as Error).message.slice(0, 500) } });
-    await db.paymentIntent.update({ where: { id: intentId }, data: { lastError: (e as Error).message.slice(0, 500), nextPollAt: new Date(Date.now() + 60_000) } });
+    await db.paymentTransaction.create({
+      data: {
+        paymentIntentId: intentId,
+        kind: source === 'WEBHOOK' ? 'WEBHOOK' : 'STATUS_QUERY',
+        error: (e as Error).message.slice(0, 500),
+      },
+    });
+    await db.paymentIntent.update({
+      where: { id: intentId },
+      data: { lastError: (e as Error).message.slice(0, 500), nextPollAt: new Date(Date.now() + 60_000) },
+    });
     return 'UNKNOWN';
   }
   await db.paymentTransaction.create({
-    data: { paymentIntentId: intentId, kind: source === 'WEBHOOK' ? 'WEBHOOK' : 'STATUS_QUERY', httpStatus: r.httpStatus, providerStatus: r.providerStatus, responseSanitized: r.raw as any },
+    data: {
+      paymentIntentId: intentId,
+      kind: source === 'WEBHOOK' ? 'WEBHOOK' : 'STATUS_QUERY',
+      httpStatus: r.httpStatus,
+      providerStatus: r.providerStatus,
+      responseSanitized: r.raw as any,
+    },
   });
 
   return db.$transaction(async (tx) => {
@@ -120,24 +201,55 @@ export async function verifyAndSettle(db: PrismaClient, provider: PaymentProvide
     const cur = await tx.paymentIntent.findUniqueOrThrow({ where: { id: intentId } });
     if (cur.status === 'SUCCEEDED') return 'ALREADY_CONFIRMED' as const;
     const problems: string[] = [];
-    if (r.merchantTransactionId && r.merchantTransactionId !== cur.merchantTransactionId) problems.push('merchantTransactionId diverge');
-    if (cur.providerChargeId && r.providerChargeId && r.providerChargeId !== cur.providerChargeId) problems.push('ID da cobrança diverge');
+    if (r.merchantTransactionId && r.merchantTransactionId !== cur.merchantTransactionId)
+      problems.push('merchantTransactionId diverge');
+    if (cur.providerChargeId && r.providerChargeId && r.providerChargeId !== cur.providerChargeId)
+      problems.push('ID da cobrança diverge');
     if (r.currency && r.currency !== 'AOA') problems.push(`moeda ${r.currency}`);
     if (r.status === 'SUCCEEDED') {
       if (r.amountMinor === undefined) problems.push('valor não reportado pelo fornecedor');
-      else if (r.amountMinor !== n(cur.amountMinor)) problems.push(`valor ${r.amountMinor} ≠ ${n(cur.amountMinor)}`);
+      else if (r.amountMinor !== n(cur.amountMinor))
+        problems.push(`valor ${r.amountMinor} ≠ ${n(cur.amountMinor)}`);
     }
     if (problems.length) {
-      await tx.paymentIntent.update({ where: { id: intentId }, data: { status: 'MISMATCH', lastError: problems.join('; ').slice(0, 500) } });
-      await notify(tx, { audience: 'ADMIN', type: 'admin.payment.mismatch', title: 'Pagamento com divergência', body: `${cur.merchantTransactionId}: ${problems.join('; ')}`, link: `/admin/financeiro` });
-      await audit(tx, { actorType: source === 'WEBHOOK' ? 'WEBHOOK' : 'SYSTEM', organizationId: cur.organizationId, action: 'payment.mismatch', targetType: 'payment_intent', targetId: intentId, data: { problems } });
+      await tx.paymentIntent.update({
+        where: { id: intentId },
+        data: { status: 'MISMATCH', lastError: problems.join('; ').slice(0, 500) },
+      });
+      await notify(tx, {
+        audience: 'ADMIN',
+        type: 'admin.payment.mismatch',
+        title: 'Pagamento com divergência',
+        body: `${cur.merchantTransactionId}: ${problems.join('; ')}`,
+        link: `/admin/financeiro`,
+      });
+      await audit(tx, {
+        actorType: source === 'WEBHOOK' ? 'WEBHOOK' : 'SYSTEM',
+        organizationId: cur.organizationId,
+        action: 'payment.mismatch',
+        targetType: 'payment_intent',
+        targetId: intentId,
+        data: { problems },
+      });
       return 'MISMATCH' as const;
     }
     if (r.status === 'SUCCEEDED') {
-      const entry = await creditTopup(tx, { organizationId: cur.organizationId, amountMinor: n(cur.amountMinor), paymentIntentId: cur.id, createdById: actorId });
+      const entry = await creditTopup(tx, {
+        organizationId: cur.organizationId,
+        amountMinor: n(cur.amountMinor),
+        paymentIntentId: cur.id,
+        createdById: actorId,
+      });
       await tx.paymentIntent.update({
         where: { id: intentId },
-        data: { status: 'SUCCEEDED', confirmedAt: new Date(), ledgerEntryId: entry.id, providerChargeId: cur.providerChargeId ?? r.providerChargeId, lastError: null, nextPollAt: null },
+        data: {
+          status: 'SUCCEEDED',
+          confirmedAt: new Date(),
+          ledgerEntryId: entry.id,
+          providerChargeId: cur.providerChargeId ?? r.providerChargeId,
+          lastError: null,
+          nextPollAt: null,
+        },
       });
       const count = await tx.receipt.count();
       await tx.receipt.create({
@@ -146,24 +258,64 @@ export async function verifyAndSettle(db: PrismaClient, provider: PaymentProvide
           paymentIntentId: cur.id,
           number: `PM2-R-${new Date().getUTCFullYear()}-${String(count + 1).padStart(6, '0')}-${cur.id.slice(-4).toUpperCase()}`,
           amountMinor: cur.amountMinor,
-          data: { method: cur.method, merchantTransactionId: cur.merchantTransactionId, environment: cur.environment, note: 'Recibo interno não fiscal' },
+          data: {
+            method: cur.method,
+            merchantTransactionId: cur.merchantTransactionId,
+            environment: cur.environment,
+            note: 'Recibo interno não fiscal',
+          },
         },
       });
-      await notify(tx, { organizationId: cur.organizationId, type: 'payment.confirmed', title: 'Pagamento confirmado', body: 'O seu pagamento foi confirmado e creditado.', link: '/app/carteira' });
-      await audit(tx, { actorType: source === 'WEBHOOK' ? 'WEBHOOK' : source === 'MANUAL' ? 'ADMIN' : 'SYSTEM', actorUserId: actorId, organizationId: cur.organizationId, action: 'payment.confirmed', targetType: 'payment_intent', targetId: intentId, data: { amount: n(cur.amountMinor), source } });
+      await notify(tx, {
+        organizationId: cur.organizationId,
+        type: 'payment.confirmed',
+        title: 'Pagamento confirmado',
+        body: 'O seu pagamento foi confirmado e creditado.',
+        link: '/app/carteira',
+      });
+      await audit(tx, {
+        actorType: source === 'WEBHOOK' ? 'WEBHOOK' : source === 'MANUAL' ? 'ADMIN' : 'SYSTEM',
+        actorUserId: actorId,
+        organizationId: cur.organizationId,
+        action: 'payment.confirmed',
+        targetType: 'payment_intent',
+        targetId: intentId,
+        data: { amount: n(cur.amountMinor), source },
+      });
       if (cur.purpose === 'CAMPAIGN' && cur.campaignId && cur.campaignVersionId) {
-        await onCampaignPaymentConfirmed(tx, { organizationId: cur.organizationId, campaignId: cur.campaignId, campaignVersionId: cur.campaignVersionId });
+        await onCampaignPaymentConfirmed(tx, {
+          organizationId: cur.organizationId,
+          campaignId: cur.campaignId,
+          campaignVersionId: cur.campaignVersionId,
+        });
       }
       return 'CONFIRMED' as const;
     }
     if (TERMINAL_FAIL.includes(r.status)) {
-      await tx.paymentIntent.update({ where: { id: intentId }, data: { status: r.status, nextPollAt: null } });
-      await notify(tx, { organizationId: cur.organizationId, type: 'payment.failed', title: 'Pagamento não concluído', body: `Estado: ${r.status}. Pode tentar novamente.`, link: '/app/carteira' });
+      await tx.paymentIntent.update({
+        where: { id: intentId },
+        data: { status: r.status, nextPollAt: null },
+      });
+      await notify(tx, {
+        organizationId: cur.organizationId,
+        type: 'payment.failed',
+        title: 'Pagamento não concluído',
+        body: `Estado: ${r.status}. Pode tentar novamente.`,
+        link: '/app/carteira',
+      });
       if (cur.purpose === 'CAMPAIGN' && cur.campaignId) {
         const c = await tx.campaign.findUnique({ where: { id: cur.campaignId } });
         if (c?.status === 'AGUARDANDO_PAGAMENTO') {
           await tx.campaign.update({ where: { id: c.id }, data: { status: 'RASCUNHO' } });
-          await tx.campaignStatusHistory.create({ data: { campaignId: c.id, fromStatus: 'AGUARDANDO_PAGAMENTO', toStatus: 'RASCUNHO', actorType: 'SYSTEM', reason: `Pagamento ${r.status}` } });
+          await tx.campaignStatusHistory.create({
+            data: {
+              campaignId: c.id,
+              fromStatus: 'AGUARDANDO_PAGAMENTO',
+              toStatus: 'RASCUNHO',
+              actorType: 'SYSTEM',
+              reason: `Pagamento ${r.status}`,
+            },
+          });
         }
       }
       return 'FAILED' as const;
@@ -171,9 +323,20 @@ export async function verifyAndSettle(db: PrismaClient, provider: PaymentProvide
     const expired = cur.expiresAt && cur.expiresAt.getTime() < Date.now() - 3600_000;
     await tx.paymentIntent.update({
       where: { id: intentId },
-      data: { status: r.status === 'UNKNOWN' ? 'UNKNOWN' : 'PENDING', attempts: { increment: 1 }, nextPollAt: new Date(Date.now() + Math.min(3600_000, 15_000 * 2 ** Math.min(cur.attempts, 8))) },
+      data: {
+        status: r.status === 'UNKNOWN' ? 'UNKNOWN' : 'PENDING',
+        attempts: { increment: 1 },
+        nextPollAt: new Date(Date.now() + Math.min(3600_000, 15_000 * 2 ** Math.min(cur.attempts, 8))),
+      },
     });
-    if (expired) await notify(tx, { audience: 'ADMIN', type: 'admin.payment.stale', title: 'Pagamento pendente após expiração', body: cur.merchantTransactionId, link: '/admin/financeiro' });
+    if (expired)
+      await notify(tx, {
+        audience: 'ADMIN',
+        type: 'admin.payment.stale',
+        title: 'Pagamento pendente após expiração',
+        body: cur.merchantTransactionId,
+        link: '/admin/financeiro',
+      });
     return r.status === 'UNKNOWN' ? ('UNKNOWN' as const) : ('PENDING' as const);
   });
 }
@@ -182,14 +345,27 @@ export async function verifyAndSettle(db: PrismaClient, provider: PaymentProvide
 export async function handleAppyPayWebhook(
   db: PrismaClient,
   provider: PaymentProvider,
-  ids: { providerChargeId?: string; merchantTransactionId?: string; reportedStatus?: string; dedupeKey: string },
+  ids: {
+    providerChargeId?: string;
+    merchantTransactionId?: string;
+    reportedStatus?: string;
+    dedupeKey: string;
+  },
   payloadSanitized: unknown,
 ): Promise<{ status: string; outcome?: ConfirmOutcome }> {
   let event;
   try {
-    event = await db.webhookEvent.create({ data: { provider: 'APPYPAY', dedupeKey: ids.dedupeKey, payloadSanitized: (payloadSanitized ?? {}) as any } });
+    event = await db.webhookEvent.create({
+      data: {
+        provider: 'APPYPAY',
+        dedupeKey: ids.dedupeKey,
+        payloadSanitized: (payloadSanitized ?? {}) as any,
+      },
+    });
   } catch {
-    const prior = await db.webhookEvent.findUnique({ where: { provider_dedupeKey: { provider: 'APPYPAY', dedupeKey: ids.dedupeKey } } });
+    const prior = await db.webhookEvent.findUnique({
+      where: { provider_dedupeKey: { provider: 'APPYPAY', dedupeKey: ids.dedupeKey } },
+    });
     if (prior && prior.status !== 'FAILED') return { status: 'DUPLICATE' };
     event = prior!;
   }
@@ -198,18 +374,28 @@ export async function handleAppyPayWebhook(
   if (ids.providerChargeId) or.push({ providerChargeId: ids.providerChargeId });
   const intent = or.length ? await db.paymentIntent.findFirst({ where: { OR: or } }) : null;
   if (!intent) {
-    await db.webhookEvent.update({ where: { id: event.id }, data: { status: 'IGNORED', error: 'Intenção não encontrada', processedAt: new Date() } });
+    await db.webhookEvent.update({
+      where: { id: event.id },
+      data: { status: 'IGNORED', error: 'Intenção não encontrada', processedAt: new Date() },
+    });
     return { status: 'IGNORED' };
   }
   try {
     const outcome = await verifyAndSettle(db, provider, intent.id, 'WEBHOOK');
     await db.webhookEvent.update({
       where: { id: event.id },
-      data: { status: outcome === 'MISMATCH' ? 'MISMATCH' : 'PROCESSED', paymentIntentId: intent.id, processedAt: new Date() },
+      data: {
+        status: outcome === 'MISMATCH' ? 'MISMATCH' : 'PROCESSED',
+        paymentIntentId: intent.id,
+        processedAt: new Date(),
+      },
     });
     return { status: 'PROCESSED', outcome };
   } catch (e) {
-    await db.webhookEvent.update({ where: { id: event.id }, data: { status: 'FAILED', error: (e as Error).message.slice(0, 500) } });
+    await db.webhookEvent.update({
+      where: { id: event.id },
+      data: { status: 'FAILED', error: (e as Error).message.slice(0, 500) },
+    });
     throw e;
   }
 }
@@ -217,7 +403,11 @@ export async function handleAppyPayWebhook(
 /** Polling com backoff de intenções pendentes/desconhecidas (worker). */
 export async function pollPendingPayments(db: PrismaClient, provider: PaymentProvider, limit = 20) {
   const due = await db.paymentIntent.findMany({
-    where: { status: { in: ['PENDING', 'UNKNOWN'] }, provider: provider.name, nextPollAt: { lte: new Date() } },
+    where: {
+      status: { in: ['PENDING', 'UNKNOWN'] },
+      provider: provider.name,
+      nextPollAt: { lte: new Date() },
+    },
     orderBy: { nextPollAt: 'asc' },
     take: limit,
   });

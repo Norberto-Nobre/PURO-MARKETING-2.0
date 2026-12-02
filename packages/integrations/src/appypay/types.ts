@@ -34,7 +34,8 @@ export interface PaymentProvider {
 export function normalizeProviderStatus(s: string | undefined | null): PaymentStatus {
   const v = (s ?? '').toString().trim().toLowerCase();
   if (['success', 'successful', 'paid', 'completed', 'confirmed', 'settled'].includes(v)) return 'SUCCEEDED';
-  if (['pending', 'processing', 'waiting', 'created', 'inprogress', 'in_progress', 'awaiting'].includes(v)) return 'PENDING';
+  if (['pending', 'processing', 'waiting', 'created', 'inprogress', 'in_progress', 'awaiting'].includes(v))
+    return 'PENDING';
   if (['failed', 'failure', 'rejected', 'declined', 'error', 'refused'].includes(v)) return 'FAILED';
   if (['expired', 'timeout', 'timedout'].includes(v)) return 'EXPIRED';
   if (['cancelled', 'canceled', 'voided'].includes(v)) return 'CANCELLED';

@@ -1,5 +1,13 @@
 import { describe, expect, it, vi } from 'vitest';
-import { AppyPayClient, FakePaymentProvider, MemoryFakeChargeStore, extractWebhookIdentifiers, generateMerchantTransactionId, normalizeProviderStatus, verifyCallbackToken } from './appypay';
+import {
+  AppyPayClient,
+  FakePaymentProvider,
+  MemoryFakeChargeStore,
+  extractWebhookIdentifiers,
+  generateMerchantTransactionId,
+  normalizeProviderStatus,
+  verifyCallbackToken,
+} from './appypay';
 import { IntegrationError, sanitize } from './http';
 
 const cfg = {
@@ -50,19 +58,52 @@ describe('AppyPayClient (contrato, fetch simulado)', () => {
       expect(url).toBe('https://api.example.test/v2.0/charges');
       expect((init!.headers as any).Authorization).toBe('Bearer t');
       sent = JSON.parse(init!.body as string);
-      return json(200, { id: 'ch_1', merchantTransactionId: sent.merchantTransactionId, responseStatus: { status: 'Pending', successful: true } });
+      return json(200, {
+        id: 'ch_1',
+        merchantTransactionId: sent.merchantTransactionId,
+        responseStatus: { status: 'Pending', successful: true },
+      });
     });
     const c = new AppyPayClient(cfg, fetchMock as any);
-    const r = await c.createCharge({ merchantTransactionId: 'PMABC', amountMinor: 948500, currency: 'AOA', method: 'GPO', description: 'Teste', phoneNumber: '+244 923 000 000' });
-    expect(sent).toMatchObject({ amount: '9485.00', currency: 'AOA', paymentMethod: 'GPO_KEY_X', paymentInfo: { phoneNumber: '923000000' } });
+    const r = await c.createCharge({
+      merchantTransactionId: 'PMABC',
+      amountMinor: 948500,
+      currency: 'AOA',
+      method: 'GPO',
+      description: 'Teste',
+      phoneNumber: '+244 923 000 000',
+    });
+    expect(sent).toMatchObject({
+      amount: '9485.00',
+      currency: 'AOA',
+      paymentMethod: 'GPO_KEY_X',
+      paymentInfo: { phoneNumber: '923000000' },
+    });
     expect(r.status).toBe('PENDING');
     expect(r.providerChargeId).toBe('ch_1');
   });
 
   it('método não activado e telefone em falta são recusados', async () => {
     const c = new AppyPayClient(cfg, vi.fn() as any);
-    await expect(c.createCharge({ merchantTransactionId: 'X', amountMinor: 100, currency: 'AOA', method: 'UMM', description: 'x', phoneNumber: '923000000' })).rejects.toThrow(/não activado/);
-    await expect(c.createCharge({ merchantTransactionId: 'X', amountMinor: 100, currency: 'AOA', method: 'GPO', description: 'x' })).rejects.toThrow(/telefone/);
+    await expect(
+      c.createCharge({
+        merchantTransactionId: 'X',
+        amountMinor: 100,
+        currency: 'AOA',
+        method: 'UMM',
+        description: 'x',
+        phoneNumber: '923000000',
+      }),
+    ).rejects.toThrow(/não activado/);
+    await expect(
+      c.createCharge({
+        merchantTransactionId: 'X',
+        amountMinor: 100,
+        currency: 'AOA',
+        method: 'GPO',
+        description: 'x',
+      }),
+    ).rejects.toThrow(/telefone/);
   });
 
   it('timeout na criação = estado desconhecido (nunca repetir sem reconciliar)', async () => {
@@ -71,21 +112,39 @@ describe('AppyPayClient (contrato, fetch simulado)', () => {
       throw new Error('aborted');
     });
     const c = new AppyPayClient(cfg, fetchMock as any);
-    await expect(c.createCharge({ merchantTransactionId: 'X', amountMinor: 100, currency: 'AOA', method: 'REF', description: 'x' })).rejects.toMatchObject({ kind: 'TIMEOUT_UNKNOWN' });
+    await expect(
+      c.createCharge({
+        merchantTransactionId: 'X',
+        amountMinor: 100,
+        currency: 'AOA',
+        method: 'REF',
+        description: 'x',
+      }),
+    ).rejects.toMatchObject({ kind: 'TIMEOUT_UNKNOWN' });
   });
 
   it('getCharge: referência REF e 404 → UNKNOWN', async () => {
     const fetchMock = vi.fn(async (url: string) => {
       if (url === cfg.tokenUrl) return json(200, { access_token: 't', expires_in: 3600 });
       if (url.endsWith('/ch_404')) return json(404, {});
-      return json(200, { id: 'ch_2', amount: 1000, currency: 'AOA', responseStatus: { status: 'Success', reference: { entity: '12345', referenceNumber: '987654321', dueDate: '2027-01-02T00:00:00Z' } } });
+      return json(200, {
+        id: 'ch_2',
+        amount: 1000,
+        currency: 'AOA',
+        responseStatus: {
+          status: 'Success',
+          reference: { entity: '12345', referenceNumber: '987654321', dueDate: '2027-01-02T00:00:00Z' },
+        },
+      });
     });
     const c = new AppyPayClient(cfg, fetchMock as any);
     const r = await c.getCharge({ providerChargeId: 'ch_2', merchantTransactionId: 'M' });
     expect(r.status).toBe('SUCCEEDED');
     expect(r.amountMinor).toBe(100000);
     expect(r.reference?.entity).toBe('12345');
-    expect((await c.getCharge({ providerChargeId: 'ch_404', merchantTransactionId: 'M' })).status).toBe('UNKNOWN');
+    expect((await c.getCharge({ providerChargeId: 'ch_404', merchantTransactionId: 'M' })).status).toBe(
+      'UNKNOWN',
+    );
   });
 
   it('normalização de estados: desconhecido nunca é sucesso', () => {
@@ -104,10 +163,18 @@ describe('AppyPayClient (contrato, fetch simulado)', () => {
 
 describe('webhook AppyPay', () => {
   it('extrai identificadores e chave de deduplicação estável', () => {
-    const raw = JSON.stringify({ id: 'ch_1', merchantTransactionId: 'PM1', responseStatus: { status: 'Success' } });
+    const raw = JSON.stringify({
+      id: 'ch_1',
+      merchantTransactionId: 'PM1',
+      responseStatus: { status: 'Success' },
+    });
     const a = extractWebhookIdentifiers(JSON.parse(raw), raw);
     const b = extractWebhookIdentifiers(JSON.parse(raw), Buffer.from(raw));
-    expect(a).toMatchObject({ providerChargeId: 'ch_1', merchantTransactionId: 'PM1', reportedStatus: 'Success' });
+    expect(a).toMatchObject({
+      providerChargeId: 'ch_1',
+      merchantTransactionId: 'PM1',
+      reportedStatus: 'Success',
+    });
     expect(a.dedupeKey).toBe(b.dedupeKey);
   });
   it('ignora identificadores malformados', () => {
@@ -130,16 +197,29 @@ describe('FakePaymentProvider', () => {
   });
   it('simula ciclo pendente → sucesso', async () => {
     const p = new FakePaymentProvider(new MemoryFakeChargeStore(), { appEnv: 'test' });
-    const c = await p.createCharge({ merchantTransactionId: 'PM1', amountMinor: 100, currency: 'AOA', method: 'GPO', description: 'x', phoneNumber: '923000000' });
-    expect((await p.getCharge({ providerChargeId: c.providerChargeId, merchantTransactionId: 'PM1' })).status).toBe('PENDING');
+    const c = await p.createCharge({
+      merchantTransactionId: 'PM1',
+      amountMinor: 100,
+      currency: 'AOA',
+      method: 'GPO',
+      description: 'x',
+      phoneNumber: '923000000',
+    });
+    expect(
+      (await p.getCharge({ providerChargeId: c.providerChargeId, merchantTransactionId: 'PM1' })).status,
+    ).toBe('PENDING');
     await p.simulate(c.providerChargeId!, 'SUCCEEDED');
-    expect((await p.getCharge({ providerChargeId: c.providerChargeId, merchantTransactionId: 'PM1' })).status).toBe('SUCCEEDED');
+    expect(
+      (await p.getCharge({ providerChargeId: c.providerChargeId, merchantTransactionId: 'PM1' })).status,
+    ).toBe('SUCCEEDED');
   });
 });
 
 describe('sanitize', () => {
   it('redige segredos e mascara telefones', () => {
-    expect(sanitize({ access_token: 'abc', nested: { client_secret: 'x', phoneNumber: '923456789' }, ok: 1 })).toEqual({
+    expect(
+      sanitize({ access_token: 'abc', nested: { client_secret: 'x', phoneNumber: '923456789' }, ok: 1 }),
+    ).toEqual({
       access_token: '[redacted]',
       nested: { client_secret: '[redacted]', phoneNumber: '923***789' },
       ok: 1,

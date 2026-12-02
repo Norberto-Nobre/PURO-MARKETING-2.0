@@ -24,21 +24,43 @@ const buttonVariants = cva(
   },
 );
 
-export interface ButtonProps extends React.ButtonHTMLAttributes<HTMLButtonElement>, VariantProps<typeof buttonVariants> {
+export interface ButtonProps
+  extends React.ButtonHTMLAttributes<HTMLButtonElement>, VariantProps<typeof buttonVariants> {
   loading?: boolean;
 }
-export const Button = React.forwardRef<HTMLButtonElement, ButtonProps>(({ className, variant, size, loading, children, disabled, ...props }, ref) => (
-  <button ref={ref} className={cn(buttonVariants({ variant, size }), className)} disabled={disabled || loading} aria-busy={loading || undefined} {...props}>
-    {loading && <Loader2 className="h-4 w-4 animate-spin" aria-hidden />}
-    {children}
-  </button>
-));
+export const Button = React.forwardRef<HTMLButtonElement, ButtonProps>(
+  ({ className, variant, size, loading, children, disabled, ...props }, ref) => (
+    <button
+      ref={ref}
+      className={cn(buttonVariants({ variant, size }), className)}
+      disabled={disabled || loading}
+      aria-busy={loading || undefined}
+      {...props}
+    >
+      {loading && <Loader2 className="h-4 w-4 animate-spin" aria-hidden />}
+      {children}
+    </button>
+  ),
+);
 Button.displayName = 'Button';
 
 export function Card({ className, ...p }: React.HTMLAttributes<HTMLDivElement>) {
-  return <div className={cn('min-w-0 rounded-xl border border-slate-200 bg-white shadow-card', className)} {...p} />;
+  return (
+    <div
+      className={cn('min-w-0 rounded-xl border border-slate-200 bg-white shadow-card', className)}
+      {...p}
+    />
+  );
 }
-export function CardHeader({ title, description, action }: { title: React.ReactNode; description?: React.ReactNode; action?: React.ReactNode }) {
+export function CardHeader({
+  title,
+  description,
+  action,
+}: {
+  title: React.ReactNode;
+  description?: React.ReactNode;
+  action?: React.ReactNode;
+}) {
   return (
     <div className="flex flex-wrap items-start justify-between gap-3 border-b border-slate-100 px-5 py-4">
       <div>
@@ -53,27 +75,74 @@ export function CardBody({ className, ...p }: React.HTMLAttributes<HTMLDivElemen
   return <div className={cn('px-5 py-4', className)} {...p} />;
 }
 
-export const Input = React.forwardRef<HTMLInputElement, React.InputHTMLAttributes<HTMLInputElement>>(({ className, ...p }, ref) => (
-  <input ref={ref} className={cn('h-10 w-full rounded-lg border border-slate-300 bg-white px-3 text-sm placeholder:text-slate-400 focus:border-brand-500 focus:outline-none focus:ring-2 focus:ring-brand-200 disabled:bg-slate-50 aria-[invalid=true]:border-red-500', className)} {...p} />
-));
+export const Input = React.forwardRef<HTMLInputElement, React.InputHTMLAttributes<HTMLInputElement>>(
+  ({ className, ...p }, ref) => (
+    <input
+      ref={ref}
+      className={cn(
+        'h-10 w-full rounded-lg border border-slate-300 bg-white px-3 text-sm placeholder:text-slate-400 focus:border-brand-500 focus:outline-none focus:ring-2 focus:ring-brand-200 disabled:bg-slate-50 aria-[invalid=true]:border-red-500',
+        className,
+      )}
+      {...p}
+    />
+  ),
+);
 Input.displayName = 'Input';
 
-export const Textarea = React.forwardRef<HTMLTextAreaElement, React.TextareaHTMLAttributes<HTMLTextAreaElement>>(({ className, ...p }, ref) => (
-  <textarea ref={ref} className={cn('min-h-[96px] w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm placeholder:text-slate-400 focus:border-brand-500 focus:outline-none focus:ring-2 focus:ring-brand-200 aria-[invalid=true]:border-red-500', className)} {...p} />
+export const Textarea = React.forwardRef<
+  HTMLTextAreaElement,
+  React.TextareaHTMLAttributes<HTMLTextAreaElement>
+>(({ className, ...p }, ref) => (
+  <textarea
+    ref={ref}
+    className={cn(
+      'min-h-[96px] w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm placeholder:text-slate-400 focus:border-brand-500 focus:outline-none focus:ring-2 focus:ring-brand-200 aria-[invalid=true]:border-red-500',
+      className,
+    )}
+    {...p}
+  />
 ));
 Textarea.displayName = 'Textarea';
 
-export const Select = React.forwardRef<HTMLSelectElement, React.SelectHTMLAttributes<HTMLSelectElement>>(({ className, ...p }, ref) => (
-  <select ref={ref} className={cn('h-10 w-full rounded-lg border border-slate-300 bg-white px-3 text-sm focus:border-brand-500 focus:outline-none focus:ring-2 focus:ring-brand-200', className)} {...p} />
-));
+export const Select = React.forwardRef<HTMLSelectElement, React.SelectHTMLAttributes<HTMLSelectElement>>(
+  ({ className, ...p }, ref) => (
+    <select
+      ref={ref}
+      className={cn(
+        'h-10 w-full rounded-lg border border-slate-300 bg-white px-3 text-sm focus:border-brand-500 focus:outline-none focus:ring-2 focus:ring-brand-200',
+        className,
+      )}
+      {...p}
+    />
+  ),
+);
 Select.displayName = 'Select';
 
-export function Field({ label, htmlFor, error, hint, children, required }: { label: string; htmlFor: string; error?: string; hint?: React.ReactNode; children: React.ReactNode; required?: boolean }) {
+export function Field({
+  label,
+  htmlFor,
+  error,
+  hint,
+  children,
+  required,
+}: {
+  label: string;
+  htmlFor: string;
+  error?: string;
+  hint?: React.ReactNode;
+  children: React.ReactNode;
+  required?: boolean;
+}) {
   return (
     <div className="space-y-1.5">
       <label htmlFor={htmlFor} className="block text-sm font-medium text-slate-700">
         {label}
-        {required && <span className="text-red-600" aria-hidden> *</span>}
+        {required && (
+          <span className="text-red-600" aria-hidden>
+            {' '}
+            *
+          </span>
+        )}
       </label>
       {children}
       {hint && !error && <p className="text-xs text-slate-500">{hint}</p>}
@@ -94,8 +163,26 @@ const toneCls = {
   green: 'bg-emerald-50 text-emerald-700 ring-emerald-200',
   red: 'bg-red-50 text-red-700 ring-red-200',
 };
-export function Badge({ tone = 'gray', children, className }: { tone?: keyof typeof toneCls; children: React.ReactNode; className?: string }) {
-  return <span className={cn('inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-xs font-medium ring-1 ring-inset', toneCls[tone], className)}>{children}</span>;
+export function Badge({
+  tone = 'gray',
+  children,
+  className,
+}: {
+  tone?: keyof typeof toneCls;
+  children: React.ReactNode;
+  className?: string;
+}) {
+  return (
+    <span
+      className={cn(
+        'inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-xs font-medium ring-1 ring-inset',
+        toneCls[tone],
+        className,
+      )}
+    >
+      {children}
+    </span>
+  );
 }
 export function StatusBadge({ status }: { status: string }) {
   return <Badge tone={STATUS_TONE[status] ?? 'gray'}>{STATUS_LABEL[status] ?? status}</Badge>;
@@ -107,10 +194,23 @@ const alertCls = {
   warning: { c: 'border-amber-200 bg-amber-50 text-amber-900', I: TriangleAlert },
   error: { c: 'border-red-200 bg-red-50 text-red-900', I: AlertCircle },
 };
-export function Alert({ tone = 'info', title, children, className }: { tone?: keyof typeof alertCls; title?: string; children?: React.ReactNode; className?: string }) {
+export function Alert({
+  tone = 'info',
+  title,
+  children,
+  className,
+}: {
+  tone?: keyof typeof alertCls;
+  title?: string;
+  children?: React.ReactNode;
+  className?: string;
+}) {
   const { c, I } = alertCls[tone];
   return (
-    <div role={tone === 'error' ? 'alert' : 'status'} className={cn('flex gap-3 rounded-lg border p-3 text-sm', c, className)}>
+    <div
+      role={tone === 'error' ? 'alert' : 'status'}
+      className={cn('flex gap-3 rounded-lg border p-3 text-sm', c, className)}
+    >
       <I className="mt-0.5 h-4 w-4 shrink-0" aria-hidden />
       <div className="space-y-1">
         {title && <p className="font-semibold">{title}</p>}
@@ -140,8 +240,16 @@ export function ErrorState({ error, onRetry }: { error: ApiError | null; onRetry
   const forbidden = error.status === 403;
   return (
     <div className="flex flex-col items-center gap-3 p-8 text-center" role="alert">
-      {offline ? <WifiOff className="h-8 w-8 text-slate-400" aria-hidden /> : forbidden ? <Lock className="h-8 w-8 text-slate-400" aria-hidden /> : <AlertCircle className="h-8 w-8 text-red-400" aria-hidden />}
-      <p className="font-medium text-slate-800">{offline ? 'Sem ligação' : forbidden ? 'Sem permissões' : 'Não foi possível carregar'}</p>
+      {offline ? (
+        <WifiOff className="h-8 w-8 text-slate-400" aria-hidden />
+      ) : forbidden ? (
+        <Lock className="h-8 w-8 text-slate-400" aria-hidden />
+      ) : (
+        <AlertCircle className="h-8 w-8 text-red-400" aria-hidden />
+      )}
+      <p className="font-medium text-slate-800">
+        {offline ? 'Sem ligação' : forbidden ? 'Sem permissões' : 'Não foi possível carregar'}
+      </p>
       <p className="max-w-md text-sm text-slate-500">{error.message}</p>
       {onRetry && !forbidden && (
         <Button variant="secondary" size="sm" onClick={onRetry}>
@@ -152,7 +260,17 @@ export function ErrorState({ error, onRetry }: { error: ApiError | null; onRetry
   );
 }
 
-export function EmptyState({ icon: Icon, title, description, action }: { icon?: React.ComponentType<{ className?: string }>; title: string; description?: string; action?: React.ReactNode }) {
+export function EmptyState({
+  icon: Icon,
+  title,
+  description,
+  action,
+}: {
+  icon?: React.ComponentType<{ className?: string }>;
+  title: string;
+  description?: string;
+  action?: React.ReactNode;
+}) {
   return (
     <div className="flex flex-col items-center gap-3 px-6 py-12 text-center">
       {Icon && <Icon className="h-10 w-10 text-slate-300" />}
@@ -163,7 +281,15 @@ export function EmptyState({ icon: Icon, title, description, action }: { icon?: 
   );
 }
 
-export function PageHeader({ title, description, actions }: { title: string; description?: React.ReactNode; actions?: React.ReactNode }) {
+export function PageHeader({
+  title,
+  description,
+  actions,
+}: {
+  title: string;
+  description?: React.ReactNode;
+  actions?: React.ReactNode;
+}) {
   return (
     <div className="mb-6 flex flex-wrap items-end justify-between gap-4">
       <div>
@@ -175,8 +301,25 @@ export function PageHeader({ title, description, actions }: { title: string; des
   );
 }
 
-export function Stat({ label, value, hint, icon: Icon, tone = 'indigo' }: { label: string; value: React.ReactNode; hint?: React.ReactNode; icon?: React.ComponentType<{ className?: string }>; tone?: 'indigo' | 'green' | 'amber' | 'blue' }) {
-  const t = { indigo: 'bg-brand-50 text-brand-600', green: 'bg-emerald-50 text-emerald-600', amber: 'bg-amber-50 text-amber-600', blue: 'bg-blue-50 text-blue-600' }[tone];
+export function Stat({
+  label,
+  value,
+  hint,
+  icon: Icon,
+  tone = 'indigo',
+}: {
+  label: string;
+  value: React.ReactNode;
+  hint?: React.ReactNode;
+  icon?: React.ComponentType<{ className?: string }>;
+  tone?: 'indigo' | 'green' | 'amber' | 'blue';
+}) {
+  const t = {
+    indigo: 'bg-brand-50 text-brand-600',
+    green: 'bg-emerald-50 text-emerald-600',
+    amber: 'bg-amber-50 text-amber-600',
+    blue: 'bg-blue-50 text-blue-600',
+  }[tone];
   return (
     <Card className="p-4">
       <div className="flex items-start justify-between gap-3">
@@ -196,7 +339,19 @@ export function Stat({ label, value, hint, icon: Icon, tone = 'indigo' }: { labe
 }
 
 /** Modal acessível: foco inicial, Escape fecha, aria-modal. */
-export function Modal({ open, onClose, title, children, footer }: { open: boolean; onClose: () => void; title: string; children: React.ReactNode; footer?: React.ReactNode }) {
+export function Modal({
+  open,
+  onClose,
+  title,
+  children,
+  footer,
+}: {
+  open: boolean;
+  onClose: () => void;
+  title: string;
+  children: React.ReactNode;
+  footer?: React.ReactNode;
+}) {
   const ref = React.useRef<HTMLDivElement>(null);
   React.useEffect(() => {
     if (!open) return;
@@ -211,13 +366,26 @@ export function Modal({ open, onClose, title, children, footer }: { open: boolea
   }, [open, onClose]);
   if (!open) return null;
   return (
-    <div className="fixed inset-0 z-50 flex items-end justify-center bg-slate-900/40 p-0 sm:items-center sm:p-4" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
-      <div ref={ref} role="dialog" aria-modal="true" aria-labelledby="modal-title" className="max-h-[90vh] w-full overflow-y-auto rounded-t-2xl bg-white shadow-xl sm:max-w-lg sm:rounded-2xl">
+    <div
+      className="fixed inset-0 z-50 flex items-end justify-center bg-slate-900/40 p-0 sm:items-center sm:p-4"
+      onMouseDown={(e) => e.target === e.currentTarget && onClose()}
+    >
+      <div
+        ref={ref}
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="modal-title"
+        className="max-h-[90vh] w-full overflow-y-auto rounded-t-2xl bg-white shadow-xl sm:max-w-lg sm:rounded-2xl"
+      >
         <div className="flex items-center justify-between border-b px-5 py-4">
           <h2 id="modal-title" className="text-base font-semibold">
             {title}
           </h2>
-          <button onClick={onClose} className="rounded-md p-1 text-slate-500 hover:bg-slate-100" aria-label="Fechar">
+          <button
+            onClick={onClose}
+            className="rounded-md p-1 text-slate-500 hover:bg-slate-100"
+            aria-label="Fechar"
+          >
             <X className="h-5 w-5" />
           </button>
         </div>
@@ -228,7 +396,15 @@ export function Modal({ open, onClose, title, children, footer }: { open: boolea
   );
 }
 
-export function Table({ head, children, empty }: { head: React.ReactNode[]; children: React.ReactNode; empty?: React.ReactNode }) {
+export function Table({
+  head,
+  children,
+  empty,
+}: {
+  head: React.ReactNode[];
+  children: React.ReactNode;
+  empty?: React.ReactNode;
+}) {
   const rows = React.Children.count(children);
   return (
     <div className="overflow-x-auto">
@@ -236,7 +412,11 @@ export function Table({ head, children, empty }: { head: React.ReactNode[]; chil
         <thead className="bg-slate-50">
           <tr>
             {head.map((h, i) => (
-              <th key={i} scope="col" className="whitespace-nowrap px-4 py-2.5 text-left text-xs font-semibold uppercase tracking-wide text-slate-500">
+              <th
+                key={i}
+                scope="col"
+                className="whitespace-nowrap px-4 py-2.5 text-left text-xs font-semibold uppercase tracking-wide text-slate-500"
+              >
                 {h}
               </th>
             ))}
@@ -252,7 +432,15 @@ export function Td({ className, ...p }: React.TdHTMLAttributes<HTMLTableCellElem
   return <td className={cn('whitespace-nowrap px-4 py-3 text-slate-700', className)} {...p} />;
 }
 
-export function Toast({ message, tone = 'success', onClose }: { message: string | null; tone?: 'success' | 'error'; onClose: () => void }) {
+export function Toast({
+  message,
+  tone = 'success',
+  onClose,
+}: {
+  message: string | null;
+  tone?: 'success' | 'error';
+  onClose: () => void;
+}) {
   React.useEffect(() => {
     if (!message) return;
     const t = setTimeout(onClose, 4000);
@@ -260,7 +448,14 @@ export function Toast({ message, tone = 'success', onClose }: { message: string 
   }, [message, onClose]);
   if (!message) return null;
   return (
-    <div role="status" aria-live="polite" className={cn('fixed bottom-4 left-1/2 z-50 -translate-x-1/2 rounded-lg px-4 py-3 text-sm text-white shadow-lg', tone === 'success' ? 'bg-slate-900' : 'bg-red-600')}>
+    <div
+      role="status"
+      aria-live="polite"
+      className={cn(
+        'fixed bottom-4 left-1/2 z-50 -translate-x-1/2 rounded-lg px-4 py-3 text-sm text-white shadow-lg',
+        tone === 'success' ? 'bg-slate-900' : 'bg-red-600',
+      )}
+    >
       {message}
     </div>
   );
@@ -268,8 +463,22 @@ export function Toast({ message, tone = 'success', onClose }: { message: string 
 
 export function Wordmark({ className, light }: { className?: string; light?: boolean }) {
   return (
-    <span className={cn('inline-flex items-baseline gap-1 font-bold tracking-tight', light ? 'text-white' : 'text-brand-800', className)} aria-label="Puro Marketing PM2.0">
-      <span className={cn('rounded-md px-1.5 py-0.5 text-sm', light ? 'bg-white text-brand-800' : 'bg-brand-600 text-white')}>PM</span>
+    <span
+      className={cn(
+        'inline-flex items-baseline gap-1 font-bold tracking-tight',
+        light ? 'text-white' : 'text-brand-800',
+        className,
+      )}
+      aria-label="Puro Marketing PM2.0"
+    >
+      <span
+        className={cn(
+          'rounded-md px-1.5 py-0.5 text-sm',
+          light ? 'bg-white text-brand-800' : 'bg-brand-600 text-white',
+        )}
+      >
+        PM
+      </span>
       <span>2.0</span>
     </span>
   );

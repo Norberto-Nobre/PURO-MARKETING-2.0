@@ -6,7 +6,11 @@ export class ZodPipe<T> implements PipeTransform {
   transform(value: unknown): T {
     const r = this.schema.safeParse(value);
     if (!r.success) {
-      throw new BadRequestException({ code: 'VALIDATION', message: 'Dados inválidos', details: r.error.flatten().fieldErrors });
+      throw new BadRequestException({
+        code: 'VALIDATION',
+        message: 'Dados inválidos',
+        details: r.error.flatten().fieldErrors,
+      });
     }
     return r.data;
   }

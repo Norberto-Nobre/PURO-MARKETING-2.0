@@ -21,7 +21,9 @@ test.describe.serial('fluxo completo PM2.0 (pagamentos FAKE, Meta MOCK)', () => 
     await expect(page.getByText('Confirme o seu e-mail')).toBeVisible();
 
     // confirmação de e-mail via caixa de saída de teste (nenhum e-mail real enviado)
-    const mails = await (await page.request.get(`/api/dev/outbox?to=${encodeURIComponent(clientEmail)}`)).json();
+    const mails = await (
+      await page.request.get(`/api/dev/outbox?to=${encodeURIComponent(clientEmail)}`)
+    ).json();
     const token = /token=([\w-]+)/.exec(mails[0].text)![1];
     await page.goto(`/verificar-email?token=${token}`);
     await expect(page.getByText('E-mail confirmado')).toBeVisible();
@@ -39,10 +41,16 @@ test.describe.serial('fluxo completo PM2.0 (pagamentos FAKE, Meta MOCK)', () => 
     await expect(page.getByText('Página DEMO')).toBeVisible();
 
     await page.goto('/app/criativos');
-    await page.getByLabel('Carregar criativo').setInputFiles({ name: 'bolo.png', mimeType: 'image/png', buffer: png1080() });
+    await page
+      .getByLabel('Carregar criativo')
+      .setInputFiles({ name: 'bolo.png', mimeType: 'image/png', buffer: png1080() });
     await expect(page.getByText('Criativo carregado.')).toBeVisible();
     // ficheiro não-media é recusado
-    await page.getByLabel('Carregar criativo').setInputFiles({ name: 'x.png', mimeType: 'image/png', buffer: Buffer.from('não é imagem nenhuma, só texto'.padEnd(40)) });
+    await page.getByLabel('Carregar criativo').setInputFiles({
+      name: 'x.png',
+      mimeType: 'image/png',
+      buffer: Buffer.from('não é imagem nenhuma, só texto'.padEnd(40)),
+    });
     await expect(page.getByText(/Formato não suportado/)).toBeVisible();
   });
 
@@ -75,8 +83,16 @@ test.describe.serial('fluxo completo PM2.0 (pagamentos FAKE, Meta MOCK)', () => 
     const campaign = await db.campaign.findFirstOrThrow({ where: { name: 'Bolos de aniversário E2E' } });
     expect(campaign.status).toBe('AGUARDANDO_PAGAMENTO');
     const intent = await db.paymentIntent.findFirstOrThrow({ where: { campaignId: campaign.id } });
-    await page.request.post(`/api/dev/fake-payments/${intent.id}/SUCCEEDED`, { headers: { 'x-csrf-token': 'n/a' } });
-    await page.request.post('/api/webhooks/appypay', { data: { id: intent.providerChargeId, merchantTransactionId: intent.merchantTransactionId, responseStatus: { status: 'Success' } } });
+    await page.request.post(`/api/dev/fake-payments/${intent.id}/SUCCEEDED`, {
+      headers: { 'x-csrf-token': 'n/a' },
+    });
+    await page.request.post('/api/webhooks/appypay', {
+      data: {
+        id: intent.providerChargeId,
+        merchantTransactionId: intent.merchantTransactionId,
+        responseStatus: { status: 'Success' },
+      },
+    });
     await page.getByRole('button', { name: 'Verificar pagamento' }).click();
     await page.getByRole('button', { name: 'Ver campanha' }).click();
     await page.waitForURL(/\/app\/campanhas\/[^/]+$/);
@@ -112,7 +128,12 @@ test.describe.serial('fluxo completo PM2.0 (pagamentos FAKE, Meta MOCK)', () => 
 
     // O worker (processo separado) consome a outbox e publica via adapter mock.
     const campaign = await db.campaign.findFirstOrThrow({ where: { name: 'Bolos de aniversário E2E' } });
-    await expect.poll(async () => (await db.campaign.findUniqueOrThrow({ where: { id: campaign.id } })).status, { timeout: 45_000, intervals: [1000] }).toBe('EM_ANALISE_EXTERNA');
+    await expect
+      .poll(async () => (await db.campaign.findUniqueOrThrow({ where: { id: campaign.id } })).status, {
+        timeout: 45_000,
+        intervals: [1000],
+      })
+      .toBe('EM_ANALISE_EXTERNA');
     const objs = await db.externalCampaignObject.findMany({ where: { campaignId: campaign.id } });
     expect(objs.every((o) => o.isMock && o.configuredStatus === 'PAUSED')).toBe(true);
   });
@@ -130,7 +151,12 @@ test.describe.serial('fluxo completo PM2.0 (pagamentos FAKE, Meta MOCK)', () => 
   test('responsivo: 360, 390, 768 e 1440 sem scroll horizontal; menu móvel funciona', async ({ page }) => {
     await login(page, clientEmail);
     await expect(page).toHaveURL(/\/app/);
-    for (const [w, h] of [[360, 780], [390, 844], [768, 1024], [1440, 900]]) {
+    for (const [w, h] of [
+      [360, 780],
+      [390, 844],
+      [768, 1024],
+      [1440, 900],
+    ]) {
       await page.setViewportSize({ width: w, height: h });
       for (const path of ['/app', '/app/campanhas/nova', '/app/carteira', '/app/campanhas']) {
         await page.goto(path);
@@ -159,7 +185,9 @@ test.describe.serial('fluxo completo PM2.0 (pagamentos FAKE, Meta MOCK)', () => 
     await login(page, clientEmail);
     await expect(page).toHaveURL(/\/app/);
     await page.locator('aside nav a').first().waitFor();
-    const links = await page.locator('aside nav a').evaluateAll((as) => as.map((a) => (a as HTMLAnchorElement).getAttribute('href')!));
+    const links = await page
+      .locator('aside nav a')
+      .evaluateAll((as) => as.map((a) => (a as HTMLAnchorElement).getAttribute('href')!));
     expect(links.length).toBeGreaterThanOrEqual(14);
     for (const href of links) {
       const res = await page.goto(href);
@@ -168,12 +196,19 @@ test.describe.serial('fluxo completo PM2.0 (pagamentos FAKE, Meta MOCK)', () => 
       await expect(page.locator('h1').first()).toBeVisible();
     }
     // acessibilidade básica: todos os botões têm nome acessível
-    const unnamed = await page.locator('button').evaluateAll((bs) => bs.filter((b) => !(b.textContent?.trim() || b.getAttribute('aria-label') || b.getAttribute('title'))).length);
+    const unnamed = await page
+      .locator('button')
+      .evaluateAll(
+        (bs) =>
+          bs.filter(
+            (b) => !(b.textContent?.trim() || b.getAttribute('aria-label') || b.getAttribute('title')),
+          ).length,
+      );
     expect(unnamed).toBe(0);
     expect(errors).toEqual([]);
   });
 
-  test('isolamento: outro cliente não vê a campanha', async ({ page, browser }) => {
+  test('isolamento: outro cliente não vê a campanha', async ({ browser }) => {
     const ctx = await browser.newContext();
     const p2 = await ctx.newPage();
     const email2 = `outro.${stamp}@teste.ao`;

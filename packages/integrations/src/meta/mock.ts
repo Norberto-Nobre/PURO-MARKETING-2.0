@@ -39,8 +39,10 @@ export class MockMetaAdapter implements AdPlatformAdapter {
 
   async validate(ctx: PublishContext): Promise<ValidationIssue[]> {
     const issues: ValidationIssue[] = [];
-    if (ctx.destination === 'WHATSAPP' && !ctx.whatsappNumber) issues.push({ code: 'NO_WA', message: 'Número WhatsApp Business em falta', blocking: true });
-    if (ctx.destination === 'WEBSITE' && !ctx.destinationUrl) issues.push({ code: 'NO_URL', message: 'URL de destino em falta', blocking: true });
+    if (ctx.destination === 'WHATSAPP' && !ctx.whatsappNumber)
+      issues.push({ code: 'NO_WA', message: 'Número WhatsApp Business em falta', blocking: true });
+    if (ctx.destination === 'WEBSITE' && !ctx.destinationUrl)
+      issues.push({ code: 'NO_URL', message: 'URL de destino em falta', blocking: true });
     return issues;
   }
 
@@ -67,7 +69,11 @@ export class MockMetaAdapter implements AdPlatformAdapter {
       const remoteId = this.remote.get(key);
       if (remoteId) {
         const rec = { objectType: t, externalId: remoteId, idempotencyKey: key };
-        await store.save({ ...rec, configuredStatus: 'PAUSED', requestPayload: { reconciled: true, mock: true } });
+        await store.save({
+          ...rec,
+          configuredStatus: 'PAUSED',
+          requestPayload: { reconciled: true, mock: true },
+        });
         this.calls.push(`reconcile:${t}`);
         out.push(rec);
         continue;
@@ -84,7 +90,11 @@ export class MockMetaAdapter implements AdPlatformAdapter {
       this.remote.set(key, externalId);
       this.calls.push(`create:${t}`);
       const rec = { objectType: t, externalId, idempotencyKey: key };
-      await store.save({ ...rec, configuredStatus: 'PAUSED', requestPayload: { mock: true, status: 'PAUSED' } });
+      await store.save({
+        ...rec,
+        configuredStatus: 'PAUSED',
+        requestPayload: { mock: true, status: 'PAUSED' },
+      });
       out.push(rec);
     }
     return { objects: out, mock: true };
@@ -103,8 +113,18 @@ export class MockMetaAdapter implements AdPlatformAdapter {
     const camp = objects.find((o) => o.objectType === 'CAMPAIGN');
     if (!camp) return [];
     const rows: InsightRow[] = [];
-    for (let d = new Date(since + 'T00:00:00Z'); d.toISOString().slice(0, 10) <= until; d = new Date(d.getTime() + 86400000)) {
-      const seed = parseInt(createHash('sha256').update(camp.externalId + d.toISOString()).digest('hex').slice(0, 6), 16);
+    for (
+      let d = new Date(since + 'T00:00:00Z');
+      d.toISOString().slice(0, 10) <= until;
+      d = new Date(d.getTime() + 86400000)
+    ) {
+      const seed = parseInt(
+        createHash('sha256')
+          .update(camp.externalId + d.toISOString())
+          .digest('hex')
+          .slice(0, 6),
+        16,
+      );
       rows.push({
         externalObjectId: camp.externalId,
         date: d.toISOString().slice(0, 10),
@@ -121,6 +141,14 @@ export class MockMetaAdapter implements AdPlatformAdapter {
     return rows;
   }
   async discoverAccounts(): Promise<DiscoveredAdAccount[]> {
-    return [{ externalId: 'act_mock_000001', name: 'Conta MOCK (sem veiculação)', currency: 'AOA', timezone: 'Africa/Luanda', status: '1' }];
+    return [
+      {
+        externalId: 'act_mock_000001',
+        name: 'Conta MOCK (sem veiculação)',
+        currency: 'AOA',
+        timezone: 'Africa/Luanda',
+        status: '1',
+      },
+    ];
   }
 }

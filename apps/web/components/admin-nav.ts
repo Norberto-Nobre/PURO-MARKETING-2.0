@@ -1,4 +1,16 @@
-import { Activity, Building2, ClipboardCheck, Gauge, Landmark, LifeBuoy, Plug, ScrollText, Target, Users, Wallet } from 'lucide-react';
+import {
+  Activity,
+  Building2,
+  ClipboardCheck,
+  Gauge,
+  Landmark,
+  LifeBuoy,
+  Plug,
+  ScrollText,
+  Target,
+  Users,
+  Wallet,
+} from 'lucide-react';
 import type { NavItem } from './shell';
 
 export const ADMIN_NAV: NavItem[] = [

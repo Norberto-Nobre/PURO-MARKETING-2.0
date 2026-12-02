@@ -29,7 +29,10 @@ describe('cifra AES-GCM', () => {
     expect(decryptSecret(ringOld, enc, 'oauth:a1')).toBe('token-secreto');
     expect(() => decryptSecret(ringOld, enc, 'oauth:OUTRO')).toThrow();
     // nova chave como actual, antiga como anterior (versões 2 e 1)
-    const ringNew = { current: { version: 3, key: Buffer.from(k2, 'base64') }, previous: { version: 2, key: Buffer.from(k1, 'base64') } };
+    const ringNew = {
+      current: { version: 3, key: Buffer.from(k2, 'base64') },
+      previous: { version: 2, key: Buffer.from(k1, 'base64') },
+    };
     expect(decryptSecret(ringNew, enc, 'oauth:a1')).toBe('token-secreto');
     expect(needsRotation(ringNew, enc)).toBe(true);
   });
@@ -38,7 +41,9 @@ describe('cifra AES-GCM', () => {
 
 describe('uploads e SSRF', () => {
   it('detecta tipo por magic bytes', () => {
-    expect(sniffMedia(Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0, 0, 0, 0, 0, 0, 0, 0]))?.mime).toBe('image/jpeg');
+    expect(sniffMedia(Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0, 0, 0, 0, 0, 0, 0, 0]))?.mime).toBe(
+      'image/jpeg',
+    );
     expect(sniffMedia(Buffer.from('<?php echo 1; ?>....'))).toBeNull();
     const mp4 = Buffer.concat([Buffer.from([0, 0, 0, 0x18]), Buffer.from('ftypisom'), Buffer.alloc(8)]);
     expect(sniffMedia(mp4)?.type).toBe('VIDEO');
@@ -51,7 +56,16 @@ describe('uploads e SSRF', () => {
     expect(imageSize(png)).toEqual({ width: 1080, height: 1350 });
   });
   it('bloqueia URLs perigosos', () => {
-    for (const u of ['http://x.com/a', 'https://127.0.0.1/a', 'https://localhost/a', 'https://[::1]/a', 'https://a.com:8443/x', 'https://u:p@a.com/', 'file:///etc/passwd', 'https://metadata.internal/']) {
+    for (const u of [
+      'http://x.com/a',
+      'https://127.0.0.1/a',
+      'https://localhost/a',
+      'https://[::1]/a',
+      'https://a.com:8443/x',
+      'https://u:p@a.com/',
+      'file:///etc/passwd',
+      'https://metadata.internal/',
+    ]) {
       expect(() => assertSafeImportUrl(u)).toThrow();
     }
     expect(assertSafeImportUrl('https://cdn.example.com/a.jpg').hostname).toBe('cdn.example.com');
@@ -59,18 +73,42 @@ describe('uploads e SSRF', () => {
 });
 
 describe('PM Audience Engine', () => {
-  const tpl = { slug: 'imobiliaria', name: 'Imobiliária', objectives: ['LEADS', 'MESSAGES'] as any, recommendedObjective: 'LEADS' as const, geoMode: 'NEARBY' as const, geoRadiusKm: 5, regulated: 'HOUSING' };
+  const tpl = {
+    slug: 'imobiliaria',
+    name: 'Imobiliária',
+    objectives: ['LEADS', 'MESSAGES'] as any,
+    recommendedObjective: 'LEADS' as const,
+    geoMode: 'NEARBY' as const,
+    geoRadiusKm: 5,
+    regulated: 'HOUSING',
+  };
   it('categoria regulada exige revisão especial e raio mínimo', () => {
-    const p = buildAudiencePayload({ template: tpl, templateVersionId: 'v1', objective: 'LEADS', profile: { province: 'Luanda', latitude: -8.8, longitude: 13.2 } });
+    const p = buildAudiencePayload({
+      template: tpl,
+      templateVersionId: 'v1',
+      objective: 'LEADS',
+      profile: { province: 'Luanda', latitude: -8.8, longitude: 13.2 },
+    });
     expect(p.requiresSpecialReview).toBe(true);
     expect(p.geo.radiusKm).toBe(25);
     expect(p.ageMin).toBe(18);
   });
   it('sem coordenadas → fallback para província; Outro exige revisão', () => {
-    const p = buildAudiencePayload({ template: { ...tpl, regulated: 'NONE' }, templateVersionId: 'v1', objective: 'MESSAGES', profile: { province: 'Huíla' } });
+    const p = buildAudiencePayload({
+      template: { ...tpl, regulated: 'NONE' },
+      templateVersionId: 'v1',
+      objective: 'MESSAGES',
+      profile: { province: 'Huíla' },
+    });
     expect(p.geo).toEqual({ mode: 'PROVINCE', country: 'AO', province: 'Huíla' });
     expect(p.warnings.length).toBeGreaterThan(0);
-    const o = buildAudiencePayload({ template: null, templateVersionId: null, objective: 'MESSAGES', geoMode: 'COUNTRY', profile: { province: 'Luanda' } });
+    const o = buildAudiencePayload({
+      template: null,
+      templateVersionId: null,
+      objective: 'MESSAGES',
+      geoMode: 'COUNTRY',
+      profile: { province: 'Luanda' },
+    });
     expect(o.requiresSpecialReview).toBe(true);
     expect(o.strategy).toBe('BROAD_COUNTRY');
   });

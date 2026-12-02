@@ -49,18 +49,27 @@ describe('calendário inclusivo (Africa/Luanda)', () => {
 describe('orçamento', () => {
   const today = '2027-01-01';
   it('1.355 Kz × 7 = 9.485 Kz antes das taxas', () => {
-    const q = computeQuote({ dailyMinor: kzToMinor(1355), startDate: '2027-01-10', endDate: '2027-01-16', today }, rule);
+    const q = computeQuote(
+      { dailyMinor: kzToMinor(1355), startDate: '2027-01-10', endDate: '2027-01-16', today },
+      rule,
+    );
     expect(q.days).toBe(7);
     expect(q.mediaMinor).toBe(kzToMinor(9485));
     expect(formatKz(q.mediaMinor)).toBe('9.485 Kz');
   });
   it('10–18 = 9 dias e 12.195 Kz', () => {
-    const q = computeQuote({ dailyMinor: kzToMinor(1355), startDate: '2027-01-10', endDate: '2027-01-18', today }, rule);
+    const q = computeQuote(
+      { dailyMinor: kzToMinor(1355), startDate: '2027-01-10', endDate: '2027-01-18', today },
+      rule,
+    );
     expect(q.days).toBe(9);
     expect(q.mediaMinor).toBe(kzToMinor(12195));
   });
   it('taxa separada e arredondamento half-up', () => {
-    const q = computeQuote({ dailyMinor: kzToMinor(1355), startDate: '2027-01-10', endDate: '2027-01-16', today }, rule);
+    const q = computeQuote(
+      { dailyMinor: kzToMinor(1355), startDate: '2027-01-10', endDate: '2027-01-16', today },
+      rule,
+    );
     expect(q.feeMinor).toBe(applyBps(948500, 1500)); // 142275
     expect(q.feeMinor).toBe(142275);
     expect(q.totalMinor).toBe(948500 + 142275);
@@ -69,14 +78,28 @@ describe('orçamento', () => {
     const r = { ...rule, taxBps: 1400 };
     const q1 = computeQuote({ dailyMinor: 100000, startDate: '2027-01-10', endDate: '2027-01-10', today }, r);
     expect(q1.taxMinor).toBe(applyBps(15000, 1400));
-    const q2 = computeQuote({ dailyMinor: 100000, startDate: '2027-01-10', endDate: '2027-01-10', today }, { ...r, taxBase: 'TOTAL' });
+    const q2 = computeQuote(
+      { dailyMinor: 100000, startDate: '2027-01-10', endDate: '2027-01-10', today },
+      { ...r, taxBase: 'TOTAL' },
+    );
     expect(q2.taxMinor).toBe(applyBps(115000, 1400));
   });
   it('limites e datas', () => {
-    expect(() => computeQuote({ dailyMinor: 100, startDate: '2027-01-10', endDate: '2027-01-12', today }, rule)).toThrow(QuoteValidationError);
-    expect(() => computeQuote({ dailyMinor: 200000, startDate: '2026-12-31', endDate: '2027-01-12', today }, rule)).toThrow(/passado/);
-    expect(() => computeQuote({ dailyMinor: 200000, startDate: '2027-01-10', endDate: '2027-06-12', today }, rule)).toThrow(/máxima/);
-    expect(() => computeQuote({ dailyMinor: 1.5 as number, startDate: '2027-01-10', endDate: '2027-01-12', today }, rule)).toThrow();
+    expect(() =>
+      computeQuote({ dailyMinor: 100, startDate: '2027-01-10', endDate: '2027-01-12', today }, rule),
+    ).toThrow(QuoteValidationError);
+    expect(() =>
+      computeQuote({ dailyMinor: 200000, startDate: '2026-12-31', endDate: '2027-01-12', today }, rule),
+    ).toThrow(/passado/);
+    expect(() =>
+      computeQuote({ dailyMinor: 200000, startDate: '2027-01-10', endDate: '2027-06-12', today }, rule),
+    ).toThrow(/máxima/);
+    expect(() =>
+      computeQuote(
+        { dailyMinor: 1.5 as number, startDate: '2027-01-10', endDate: '2027-01-12', today },
+        rule,
+      ),
+    ).toThrow();
   });
 });
 

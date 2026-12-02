@@ -1,13 +1,38 @@
 import { afterAll, beforeEach, describe, expect, it } from 'vitest';
-import { createPaymentIntentTx, dispatchCharge, handleAppyPayWebhook, ledgerBalances, pollPendingPayments, reconcileWallet, verifyAndSettle, submitCampaign } from '@pm2/domain';
+import {
+  createPaymentIntentTx,
+  dispatchCharge,
+  handleAppyPayWebhook,
+  ledgerBalances,
+  pollPendingPayments,
+  reconcileWallet,
+  verifyAndSettle,
+  submitCampaign,
+} from '@pm2/domain';
 import { IntegrationError, PaymentProvider, extractWebhookIdentifiers } from '@pm2/integrations';
 import { draftCampaign, fakeProvider, makeOrg, prisma, resetDb, TOTAL_7D } from './helpers';
 
 beforeEach(resetDb);
 afterAll(() => prisma.$disconnect());
 
-async function topupIntent(provider: PaymentProvider, orgId: string, userId: string, amountMinor = 500_000, key = 'k-' + Math.random()) {
-  const id = await prisma.$transaction((tx) => createPaymentIntentTx(tx, provider, { organizationId: orgId, userId, purpose: 'TOPUP', amountMinor, method: 'GPO', phoneNumber: '923000000', idempotencyKey: key }));
+async function topupIntent(
+  provider: PaymentProvider,
+  orgId: string,
+  userId: string,
+  amountMinor = 500_000,
+  key = 'k-' + Math.random(),
+) {
+  const id = await prisma.$transaction((tx) =>
+    createPaymentIntentTx(tx, provider, {
+      organizationId: orgId,
+      userId,
+      purpose: 'TOPUP',
+      amountMinor,
+      method: 'GPO',
+      phoneNumber: '923000000',
+      idempotencyKey: key,
+    }),
+  );
   return dispatchCharge(prisma, provider, id, '923000000');
 }
 
@@ -22,13 +47,23 @@ describe('AppyPay (provedor fake hermético) — confirmação e idempotência',
     const { org, user } = await makeOrg();
     const intent = await topupIntent(p, org.id, user.id);
     expect(intent.status).toBe('PENDING');
-    const ids = webhook({ id: intent.providerChargeId, merchantTransactionId: intent.merchantTransactionId, responseStatus: { status: 'Pending' } });
+    const ids = webhook({
+      id: intent.providerChargeId,
+      merchantTransactionId: intent.merchantTransactionId,
+      responseStatus: { status: 'Pending' },
+    });
     expect((await handleAppyPayWebhook(prisma, p, ids, {})).outcome).toBe('PENDING');
     expect((await ledgerBalances(prisma, org.id)).available).toBe(0);
 
     await p.simulate(intent.providerChargeId!, 'SUCCEEDED');
-    const body = { id: intent.providerChargeId, merchantTransactionId: intent.merchantTransactionId, responseStatus: { status: 'Success' } };
-    const results = await Promise.all([1, 2, 3, 4].map(() => handleAppyPayWebhook(prisma, p, webhook(body), body)));
+    const body = {
+      id: intent.providerChargeId,
+      merchantTransactionId: intent.merchantTransactionId,
+      responseStatus: { status: 'Success' },
+    };
+    const results = await Promise.all(
+      [1, 2, 3, 4].map(() => handleAppyPayWebhook(prisma, p, webhook(body), body)),
+    );
     expect(results.filter((r) => r.status === 'DUPLICATE').length).toBeGreaterThanOrEqual(1);
     // replays com corpo diferente (ex.: campo extra) também não creditam duas vezes
     await handleAppyPayWebhook(prisma, p, webhook({ ...body, extra: 1 }), body);
@@ -42,7 +77,17 @@ describe('AppyPay (provedor fake hermético) — confirmação e idempotência',
     const p = fakeProvider();
     const { org, user } = await makeOrg();
     const intent = await topupIntent(p, org.id, user.id);
-    await handleAppyPayWebhook(prisma, p, webhook({ id: intent.providerChargeId, merchantTransactionId: intent.merchantTransactionId, responseStatus: { status: 'Success' }, amount: 999999 }), {});
+    await handleAppyPayWebhook(
+      prisma,
+      p,
+      webhook({
+        id: intent.providerChargeId,
+        merchantTransactionId: intent.merchantTransactionId,
+        responseStatus: { status: 'Success' },
+        amount: 999999,
+      }),
+      {},
+    );
     expect((await ledgerBalances(prisma, org.id)).available).toBe(0);
   });
 
@@ -53,7 +98,9 @@ describe('AppyPay (provedor fake hermético) — confirmação e idempotência',
     await p.simulate(intent.providerChargeId!, 'SUCCEEDED', 100);
     expect(await verifyAndSettle(prisma, p, intent.id, 'POLL')).toBe('MISMATCH');
     expect((await ledgerBalances(prisma, org.id)).available).toBe(0);
-    expect((await prisma.paymentIntent.findUniqueOrThrow({ where: { id: intent.id } })).status).toBe('MISMATCH');
+    expect((await prisma.paymentIntent.findUniqueOrThrow({ where: { id: intent.id } })).status).toBe(
+      'MISMATCH',
+    );
     expect(await prisma.notification.count({ where: { type: 'admin.payment.mismatch' } })).toBe(1);
   });
 
@@ -65,7 +112,9 @@ describe('AppyPay (provedor fake hermético) — confirmação e idempotência',
     expect(await verifyAndSettle(prisma, p, intent.id, 'WEBHOOK')).toBe('CONFIRMED');
     await p.simulate(intent.providerChargeId!, 'FAILED');
     expect(await verifyAndSettle(prisma, p, intent.id, 'WEBHOOK')).toBe('ALREADY_CONFIRMED');
-    expect((await handleAppyPayWebhook(prisma, p, webhook({ merchantTransactionId: 'NAOEXISTE' }), {})).status).toBe('IGNORED');
+    expect(
+      (await handleAppyPayWebhook(prisma, p, webhook({ merchantTransactionId: 'NAOEXISTE' }), {})).status,
+    ).toBe('IGNORED');
     expect((await ledgerBalances(prisma, org.id)).available).toBe(500_000);
   });
 
@@ -75,7 +124,9 @@ describe('AppyPay (provedor fake hermético) — confirmação e idempotência',
     const intent = await topupIntent(p, org.id, user.id);
     await p.simulate(intent.providerChargeId!, 'EXPIRED');
     expect(await verifyAndSettle(prisma, p, intent.id, 'POLL')).toBe('FAILED');
-    expect((await prisma.paymentIntent.findUniqueOrThrow({ where: { id: intent.id } })).status).toBe('EXPIRED');
+    expect((await prisma.paymentIntent.findUniqueOrThrow({ where: { id: intent.id } })).status).toBe(
+      'EXPIRED',
+    );
   });
 
   it('timeout na criação: estado UNKNOWN, sem nova cobrança; polling reconcilia', async () => {
@@ -108,8 +159,26 @@ describe('AppyPay (provedor fake hermético) — confirmação e idempotência',
   it('chave idempotente evita intenções duplicadas', async () => {
     const p = fakeProvider();
     const { org, user } = await makeOrg();
-    const a = await prisma.$transaction((tx) => createPaymentIntentTx(tx, p, { organizationId: org.id, userId: user.id, purpose: 'TOPUP', amountMinor: 10000, method: 'REF', idempotencyKey: 'same-key-1' }));
-    const b = await prisma.$transaction((tx) => createPaymentIntentTx(tx, p, { organizationId: org.id, userId: user.id, purpose: 'TOPUP', amountMinor: 10000, method: 'REF', idempotencyKey: 'same-key-1' }));
+    const a = await prisma.$transaction((tx) =>
+      createPaymentIntentTx(tx, p, {
+        organizationId: org.id,
+        userId: user.id,
+        purpose: 'TOPUP',
+        amountMinor: 10000,
+        method: 'REF',
+        idempotencyKey: 'same-key-1',
+      }),
+    );
+    const b = await prisma.$transaction((tx) =>
+      createPaymentIntentTx(tx, p, {
+        organizationId: org.id,
+        userId: user.id,
+        purpose: 'TOPUP',
+        amountMinor: 10000,
+        method: 'REF',
+        idempotencyKey: 'same-key-1',
+      }),
+    );
     expect(a).toBe(b);
   });
 
@@ -117,8 +186,28 @@ describe('AppyPay (provedor fake hermético) — confirmação e idempotência',
     const p = fakeProvider();
     const { org, user, creative } = await makeOrg({ balanceKz: 1000 });
     const c = await draftCampaign(org.id, user.id, creative.id);
-    const r = await submitCampaign(prisma, { organizationId: org.id, campaignId: c.id, userId: user.id, expectedTotalMinor: TOTAL_7D, paymentMethod: 'GPO', idempotencyKey: 'submit-1' }, (tx, amount, versionId) =>
-      createPaymentIntentTx(tx, p, { organizationId: org.id, userId: user.id, purpose: 'CAMPAIGN', amountMinor: amount, method: 'GPO', phoneNumber: '923000000', idempotencyKey: 'submit-1', campaignId: c.id, campaignVersionId: versionId }),
+    const r = await submitCampaign(
+      prisma,
+      {
+        organizationId: org.id,
+        campaignId: c.id,
+        userId: user.id,
+        expectedTotalMinor: TOTAL_7D,
+        paymentMethod: 'GPO',
+        idempotencyKey: 'submit-1',
+      },
+      (tx, amount, versionId) =>
+        createPaymentIntentTx(tx, p, {
+          organizationId: org.id,
+          userId: user.id,
+          purpose: 'CAMPAIGN',
+          amountMinor: amount,
+          method: 'GPO',
+          phoneNumber: '923000000',
+          idempotencyKey: 'submit-1',
+          campaignId: c.id,
+          campaignVersionId: versionId,
+        }),
     );
     expect(r.status).toBe('AGUARDANDO_PAGAMENTO');
     expect(r.amountDueMinor).toBe(TOTAL_7D - 100_000);
@@ -136,8 +225,27 @@ describe('AppyPay (provedor fake hermético) — confirmação e idempotência',
     const p = fakeProvider();
     const { org, user, creative } = await makeOrg();
     const c = await draftCampaign(org.id, user.id, creative.id);
-    const r = await submitCampaign(prisma, { organizationId: org.id, campaignId: c.id, userId: user.id, expectedTotalMinor: TOTAL_7D, paymentMethod: 'REF', idempotencyKey: 'submit-2' }, (tx, amount, versionId) =>
-      createPaymentIntentTx(tx, p, { organizationId: org.id, userId: user.id, purpose: 'CAMPAIGN', amountMinor: amount, method: 'REF', idempotencyKey: 'submit-2', campaignId: c.id, campaignVersionId: versionId }),
+    const r = await submitCampaign(
+      prisma,
+      {
+        organizationId: org.id,
+        campaignId: c.id,
+        userId: user.id,
+        expectedTotalMinor: TOTAL_7D,
+        paymentMethod: 'REF',
+        idempotencyKey: 'submit-2',
+      },
+      (tx, amount, versionId) =>
+        createPaymentIntentTx(tx, p, {
+          organizationId: org.id,
+          userId: user.id,
+          purpose: 'CAMPAIGN',
+          amountMinor: amount,
+          method: 'REF',
+          idempotencyKey: 'submit-2',
+          campaignId: c.id,
+          campaignVersionId: versionId,
+        }),
     );
     const intent = await dispatchCharge(prisma, p, r.paymentIntentId!);
     expect(intent.referenceEntity).toBeTruthy();

@@ -7,8 +7,16 @@ import { ChargeResult, CreateChargeInput, PaymentProvider } from './types';
  * O estado das cobranças fica num store injectável (memória ou BD de desenvolvimento).
  */
 export interface FakeChargeStore {
-  get(id: string): Promise<{ status: PaymentStatus; amountMinor: number; merchantTransactionId: string; method: PaymentMethod } | null>;
-  set(id: string, v: { status: PaymentStatus; amountMinor: number; merchantTransactionId: string; method: PaymentMethod }): Promise<void>;
+  get(id: string): Promise<{
+    status: PaymentStatus;
+    amountMinor: number;
+    merchantTransactionId: string;
+    method: PaymentMethod;
+  } | null>;
+  set(
+    id: string,
+    v: { status: PaymentStatus; amountMinor: number; merchantTransactionId: string; method: PaymentMethod },
+  ): Promise<void>;
 }
 
 export class MemoryFakeChargeStore implements FakeChargeStore {
@@ -40,7 +48,12 @@ export class FakePaymentProvider implements PaymentProvider {
 
   async createCharge(input: CreateChargeInput): Promise<ChargeResult> {
     const id = `FAKE-${input.merchantTransactionId}`;
-    await this.store.set(id, { status: 'PENDING', amountMinor: input.amountMinor, merchantTransactionId: input.merchantTransactionId, method: input.method });
+    await this.store.set(id, {
+      status: 'PENDING',
+      amountMinor: input.amountMinor,
+      merchantTransactionId: input.merchantTransactionId,
+      method: input.method,
+    });
     return {
       providerChargeId: id,
       merchantTransactionId: input.merchantTransactionId,
@@ -48,7 +61,10 @@ export class FakePaymentProvider implements PaymentProvider {
       providerStatus: 'Pending',
       amountMinor: input.amountMinor,
       currency: 'AOA',
-      reference: input.method === 'REF' ? { entity: '00000', number: '000 000 000', expiresAt: new Date(Date.now() + 48 * 3600_000) } : undefined,
+      reference:
+        input.method === 'REF'
+          ? { entity: '00000', number: '000 000 000', expiresAt: new Date(Date.now() + 48 * 3600_000) }
+          : undefined,
       raw: { fake: true },
       httpStatus: 201,
     };
@@ -57,7 +73,13 @@ export class FakePaymentProvider implements PaymentProvider {
   async getCharge(ref: { providerChargeId?: string; merchantTransactionId: string }): Promise<ChargeResult> {
     const id = ref.providerChargeId ?? `FAKE-${ref.merchantTransactionId}`;
     const v = await this.store.get(id);
-    if (!v) return { merchantTransactionId: ref.merchantTransactionId, status: 'UNKNOWN', raw: { fake: true }, httpStatus: 404 };
+    if (!v)
+      return {
+        merchantTransactionId: ref.merchantTransactionId,
+        status: 'UNKNOWN',
+        raw: { fake: true },
+        httpStatus: 404,
+      };
     return {
       providerChargeId: id,
       merchantTransactionId: v.merchantTransactionId,

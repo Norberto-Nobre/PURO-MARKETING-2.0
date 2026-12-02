@@ -7,7 +7,9 @@ export function formatKz(minor: number | null | undefined, decimals = false): st
   if (minor === null || minor === undefined || Number.isNaN(minor)) return '—';
   const neg = minor < 0;
   const abs = Math.abs(Math.round(minor));
-  const int = Math.floor(abs / 100).toString().replace(/\B(?=(\d{3})+(?!\d))/g, '.');
+  const int = Math.floor(abs / 100)
+    .toString()
+    .replace(/\B(?=(\d{3})+(?!\d))/g, '.');
   const dec = abs % 100;
   const showDec = decimals || dec !== 0;
   return `${neg ? '-' : ''}${int}${showDec ? ',' + String(dec).padStart(2, '0') : ''} Kz`;
@@ -21,7 +23,9 @@ export function formatNumber(v: number | null | undefined): string {
 const TZ = 'Africa/Luanda';
 export function formatDateTime(v: string | Date | null | undefined): string {
   if (!v) return '—';
-  return new Intl.DateTimeFormat('pt-AO', { timeZone: TZ, dateStyle: 'short', timeStyle: 'short' }).format(new Date(v));
+  return new Intl.DateTimeFormat('pt-AO', { timeZone: TZ, dateStyle: 'short', timeStyle: 'short' }).format(
+    new Date(v),
+  );
 }
 export function formatDate(v: string | Date | null | undefined): string {
   if (!v) return '—';
@@ -33,6 +37,9 @@ export function formatDate(v: string | Date | null | undefined): string {
 }
 
 export function newIdempotencyKey(prefix = 'k'): string {
-  const rnd = typeof crypto !== 'undefined' && 'randomUUID' in crypto ? crypto.randomUUID() : Math.random().toString(36).slice(2) + Date.now();
+  const rnd =
+    typeof crypto !== 'undefined' && 'randomUUID' in crypto
+      ? crypto.randomUUID()
+      : Math.random().toString(36).slice(2) + Date.now();
   return `${prefix}-${rnd}`;
 }

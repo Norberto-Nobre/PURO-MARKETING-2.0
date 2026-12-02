@@ -13,7 +13,12 @@ export interface WebhookIdentifiers {
   dedupeKey: string;
 }
 
-const str = (v: unknown): string | undefined => (typeof v === 'string' && v.length > 0 && v.length <= 128 ? v : typeof v === 'number' ? String(v) : undefined);
+const str = (v: unknown): string | undefined =>
+  typeof v === 'string' && v.length > 0 && v.length <= 128
+    ? v
+    : typeof v === 'number'
+      ? String(v)
+      : undefined;
 
 export function extractWebhookIdentifiers(body: unknown, rawBody: Buffer | string): WebhookIdentifiers {
   const b = (body && typeof body === 'object' ? body : {}) as Record<string, any>;
@@ -22,7 +27,9 @@ export function extractWebhookIdentifiers(body: unknown, rawBody: Buffer | strin
   const merchantTransactionId = str(inner.merchantTransactionId) ?? str(inner.merchant_transaction_id);
   const rs = inner.responseStatus ?? inner.status;
   const reportedStatus = typeof rs === 'string' ? rs : str(rs?.status);
-  const dedupeKey = createHash('sha256').update(typeof rawBody === 'string' ? rawBody : rawBody).digest('hex');
+  const dedupeKey = createHash('sha256')
+    .update(typeof rawBody === 'string' ? rawBody : rawBody)
+    .digest('hex');
   return { providerChargeId, merchantTransactionId, reportedStatus, dedupeKey };
 }
 

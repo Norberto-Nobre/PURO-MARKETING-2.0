@@ -9,21 +9,33 @@ import { AuthCard } from '@/components/auth-card';
 import { Alert, Button, Field, Input } from '@/components/ui';
 import { api, ApiError, setOrgId } from '@/lib/api';
 
-const schema = z.object({ email: z.string().email('E-mail inválido'), password: z.string().min(1, 'Introduza a palavra-passe'), mfaCode: z.string().optional() });
+const schema = z.object({
+  email: z.string().email('E-mail inválido'),
+  password: z.string().min(1, 'Introduza a palavra-passe'),
+  mfaCode: z.string().optional(),
+});
 
 function LoginForm() {
   const router = useRouter();
   const params = useSearchParams();
   const [error, setError] = useState<string | null>(null);
   const [needMfa, setNeedMfa] = useState(false);
-  const { register, handleSubmit, formState } = useForm<z.infer<typeof schema>>({ resolver: zodResolver(schema) });
+  const { register, handleSubmit, formState } = useForm<z.infer<typeof schema>>({
+    resolver: zodResolver(schema),
+  });
   const onSubmit = handleSubmit(async (v) => {
     setError(null);
     try {
-      const r = await api.post<{ isInternal: boolean }>('/auth/login', { email: v.email, password: v.password, mfaCode: v.mfaCode || undefined });
+      const r = await api.post<{ isInternal: boolean }>('/auth/login', {
+        email: v.email,
+        password: v.password,
+        mfaCode: v.mfaCode || undefined,
+      });
       setOrgId(null);
       const back = params.get('voltar');
-      router.replace(back && back.startsWith('/') && !back.startsWith('//') ? back : r.isInternal ? '/admin' : '/app');
+      router.replace(
+        back && back.startsWith('/') && !back.startsWith('//') ? back : r.isInternal ? '/admin' : '/app',
+      );
     } catch (e) {
       if (e instanceof ApiError && e.code === 'MFA_REQUIRED') {
         setNeedMfa(true);
@@ -35,14 +47,32 @@ function LoginForm() {
     <form onSubmit={onSubmit} className="space-y-4" noValidate>
       {error && <Alert tone={needMfa ? 'info' : 'error'}>{error}</Alert>}
       <Field label="E-mail" htmlFor="email" error={formState.errors.email?.message}>
-        <Input id="email" type="email" autoComplete="email" aria-invalid={!!formState.errors.email} {...register('email')} />
+        <Input
+          id="email"
+          type="email"
+          autoComplete="email"
+          aria-invalid={!!formState.errors.email}
+          {...register('email')}
+        />
       </Field>
       <Field label="Palavra-passe" htmlFor="password" error={formState.errors.password?.message}>
-        <Input id="password" type="password" autoComplete="current-password" aria-invalid={!!formState.errors.password} {...register('password')} />
+        <Input
+          id="password"
+          type="password"
+          autoComplete="current-password"
+          aria-invalid={!!formState.errors.password}
+          {...register('password')}
+        />
       </Field>
       {needMfa && (
         <Field label="Código de dois factores" htmlFor="mfaCode">
-          <Input id="mfaCode" inputMode="numeric" autoComplete="one-time-code" maxLength={6} {...register('mfaCode')} />
+          <Input
+            id="mfaCode"
+            inputMode="numeric"
+            autoComplete="one-time-code"
+            maxLength={6}
+            {...register('mfaCode')}
+          />
         </Field>
       )}
       <Button type="submit" className="w-full" loading={formState.isSubmitting}>
@@ -59,7 +89,18 @@ function LoginForm() {
 
 export default function Entrar() {
   return (
-    <AuthCard title="Entrar na PM2.0" subtitle="Aceda ao painel da sua empresa." footer={<>Ainda não tem conta? <Link href="/registar" className="font-medium text-brand-600 hover:underline">Criar conta</Link></>}>
+    <AuthCard
+      title="Entrar na PM2.0"
+      subtitle="Aceda ao painel da sua empresa."
+      footer={
+        <>
+          Ainda não tem conta?{' '}
+          <Link href="/registar" className="font-medium text-brand-600 hover:underline">
+            Criar conta
+          </Link>
+        </>
+      }
+    >
       <Suspense>
         <LoginForm />
       </Suspense>

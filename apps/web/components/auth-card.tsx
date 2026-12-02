@@ -1,7 +1,17 @@
 import Link from 'next/link';
 import { Wordmark } from '@/components/ui';
 
-export function AuthCard({ title, subtitle, children, footer }: { title: string; subtitle?: string; children: React.ReactNode; footer?: React.ReactNode }) {
+export function AuthCard({
+  title,
+  subtitle,
+  children,
+  footer,
+}: {
+  title: string;
+  subtitle?: string;
+  children: React.ReactNode;
+  footer?: React.ReactNode;
+}) {
   return (
     <div className="flex min-h-screen items-center justify-center bg-surface px-4 py-10">
       <main id="conteudo" className="w-full max-w-md">

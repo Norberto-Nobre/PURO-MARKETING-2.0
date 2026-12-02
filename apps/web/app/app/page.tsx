@@ -2,7 +2,20 @@
 import Link from 'next/link';
 import { Area, AreaChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
 import { Eye, Megaphone, MessageCircle, MousePointerClick, PiggyBank, Wallet } from 'lucide-react';
-import { Alert, Badge, Button, Card, CardBody, CardHeader, EmptyState, ErrorState, LoadingBlock, PageHeader, Stat, StatusBadge } from '@/components/ui';
+import {
+  Alert,
+  Badge,
+  Button,
+  Card,
+  CardBody,
+  CardHeader,
+  EmptyState,
+  ErrorState,
+  LoadingBlock,
+  PageHeader,
+  Stat,
+  StatusBadge,
+} from '@/components/ui';
 import { useApi } from '@/lib/api';
 import { formatDate, formatKz, formatNumber } from '@/lib/utils';
 
@@ -15,27 +28,81 @@ export default function Dashboard() {
   if (wallet.error) return <ErrorState error={wallet.error} onRetry={wallet.reload} />;
   const list = campaigns.data ?? [];
   const active = list.filter((c) => c.status === 'ACTIVA').length;
-  const pending = list.filter((c) => ['AGUARDANDO_PAGAMENTO', 'AGUARDANDO_APROVACAO', 'ALTERACOES_SOLICITADAS'].includes(c.status)).length;
+  const pending = list.filter((c) =>
+    ['AGUARDANDO_PAGAMENTO', 'AGUARDANDO_APROVACAO', 'ALTERACOES_SOLICITADAS'].includes(c.status),
+  ).length;
   const meta = report.data?.providers?.find((p: any) => p.provider === 'META');
   return (
     <>
-      <PageHeader title="Dashboard" description="Resumo da sua publicidade." actions={<Link href="/app/campanhas/nova"><Button>Criar campanha</Button></Link>} />
-      {profile.data && !profile.data.profile && <Alert tone="warning" className="mb-4" title="Complete o perfil do negócio">É o primeiro passo para criar campanhas. <Link href="/app/perfil" className="underline">Completar agora</Link></Alert>}
-      {report.data?.mock && <Alert tone="info" className="mb-4">Métricas de demonstração (modo mock): não representam resultados reais.</Alert>}
+      <PageHeader
+        title="Dashboard"
+        description="Resumo da sua publicidade."
+        actions={
+          <Link href="/app/campanhas/nova">
+            <Button>Criar campanha</Button>
+          </Link>
+        }
+      />
+      {profile.data && !profile.data.profile && (
+        <Alert tone="warning" className="mb-4" title="Complete o perfil do negócio">
+          É o primeiro passo para criar campanhas.{' '}
+          <Link href="/app/perfil" className="underline">
+            Completar agora
+          </Link>
+        </Alert>
+      )}
+      {report.data?.mock && (
+        <Alert tone="info" className="mb-4">
+          Métricas de demonstração (modo mock): não representam resultados reais.
+        </Alert>
+      )}
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
         <Stat label="Saldo disponível" value={formatKz(wallet.data.availableMinor)} icon={Wallet} />
-        <Stat label="Saldo reservado" value={formatKz(wallet.data.reservedMinor)} hint="Em campanhas a aguardar ou activas" icon={PiggyBank} tone="amber" />
-        <Stat label="Campanhas activas" value={active} hint={`${pending} pendente(s)`} icon={Megaphone} tone="green" />
-        <Stat label="Investimento reportado" value={meta ? formatKz(meta.spendMinor) : '—'} hint={meta ? `Meta · ${meta.currency}` : 'Sem dados sincronizados'} icon={Wallet} tone="blue" />
+        <Stat
+          label="Saldo reservado"
+          value={formatKz(wallet.data.reservedMinor)}
+          hint="Em campanhas a aguardar ou activas"
+          icon={PiggyBank}
+          tone="amber"
+        />
+        <Stat
+          label="Campanhas activas"
+          value={active}
+          hint={`${pending} pendente(s)`}
+          icon={Megaphone}
+          tone="green"
+        />
+        <Stat
+          label="Investimento reportado"
+          value={meta ? formatKz(meta.spendMinor) : '—'}
+          hint={meta ? `Meta · ${meta.currency}` : 'Sem dados sincronizados'}
+          icon={Wallet}
+          tone="blue"
+        />
       </div>
       <div className="mt-4 grid grid-cols-1 gap-4 sm:grid-cols-3">
         <Stat label="Impressões (Meta)" value={meta ? formatNumber(meta.impressions) : '—'} icon={Eye} />
-        <Stat label="Cliques (Meta)" value={meta ? formatNumber(meta.clicks) : '—'} icon={MousePointerClick} />
-        <Stat label="Conversas iniciadas (Meta)" value={meta ? formatNumber(meta.conversations) : '—'} icon={MessageCircle} />
+        <Stat
+          label="Cliques (Meta)"
+          value={meta ? formatNumber(meta.clicks) : '—'}
+          icon={MousePointerClick}
+        />
+        <Stat
+          label="Conversas iniciadas (Meta)"
+          value={meta ? formatNumber(meta.conversations) : '—'}
+          icon={MessageCircle}
+        />
       </div>
       <div className="mt-6 grid gap-6 xl:grid-cols-[2fr_1fr]">
         <Card>
-          <CardHeader title="Evolução do investimento" description={report.data?.lastSyncAt ? `Última sincronização: ${formatDate(report.data.lastSyncAt)}` : 'Ainda sem sincronizações'} />
+          <CardHeader
+            title="Evolução do investimento"
+            description={
+              report.data?.lastSyncAt
+                ? `Última sincronização: ${formatDate(report.data.lastSyncAt)}`
+                : 'Ainda sem sincronizações'
+            }
+          />
           <CardBody>
             {report.data?.daily?.length ? (
               <div className="h-64" role="img" aria-label="Gráfico do investimento diário">
@@ -50,24 +117,52 @@ export default function Dashboard() {
                 </ResponsiveContainer>
               </div>
             ) : (
-              <EmptyState title="Sem métricas ainda" description="As métricas aparecem depois de a campanha ser veiculada e sincronizada com a plataforma." />
+              <EmptyState
+                title="Sem métricas ainda"
+                description="As métricas aparecem depois de a campanha ser veiculada e sincronizada com a plataforma."
+              />
             )}
           </CardBody>
         </Card>
         <Card>
-          <CardHeader title="Campanhas recentes" action={<Link href="/app/campanhas" className="text-sm text-brand-600 hover:underline">Ver todas</Link>} />
+          <CardHeader
+            title="Campanhas recentes"
+            action={
+              <Link href="/app/campanhas" className="text-sm text-brand-600 hover:underline">
+                Ver todas
+              </Link>
+            }
+          />
           <ul className="divide-y">
             {list.slice(0, 5).map((c) => (
               <li key={c.id} className="flex items-center justify-between gap-3 px-5 py-3">
-                <Link href={`/app/campanhas/${c.id}`} className="min-w-0 truncate text-sm font-medium text-slate-800 hover:underline">{c.name}</Link>
+                <Link
+                  href={`/app/campanhas/${c.id}`}
+                  className="min-w-0 truncate text-sm font-medium text-slate-800 hover:underline"
+                >
+                  {c.name}
+                </Link>
                 <StatusBadge status={c.status} />
               </li>
             ))}
-            {!list.length && <EmptyState icon={Megaphone} title="Ainda não tem campanhas" action={<Link href="/app/campanhas/nova"><Button size="sm">Criar a primeira</Button></Link>} />}
+            {!list.length && (
+              <EmptyState
+                icon={Megaphone}
+                title="Ainda não tem campanhas"
+                action={
+                  <Link href="/app/campanhas/nova">
+                    <Button size="sm">Criar a primeira</Button>
+                  </Link>
+                }
+              />
+            )}
           </ul>
         </Card>
       </div>
-      <p className="mt-6 text-xs text-slate-500">ROAS não é apresentado porque não existem receitas/conversões mensuráveis configuradas. <Badge tone="gray">Métricas por plataforma</Badge></p>
+      <p className="mt-6 text-xs text-slate-500">
+        ROAS não é apresentado porque não existem receitas/conversões mensuráveis configuradas.{' '}
+        <Badge tone="gray">Métricas por plataforma</Badge>
+      </p>
     </>
   );
 }

@@ -87,7 +87,10 @@ export const inviteSchema = z.object({
   email: z.string().trim().toLowerCase().email().max(190),
   role: z.enum(OrgRoles).refine((r) => r !== 'OWNER', 'Não é possível convidar como proprietário'),
 });
-export const internalRoleAssignSchema = z.object({ userId: z.string().min(1), roles: z.array(z.enum(InternalRoles)) });
+export const internalRoleAssignSchema = z.object({
+  userId: z.string().min(1),
+  roles: z.array(z.enum(InternalRoles)),
+});
 
 /** Passo 1 — O teu anúncio. Campos opcionais para permitir autosave parcial do rascunho. */
 export const campaignStep1Schema = z.object({
@@ -157,7 +160,10 @@ export const adminDecisionSchema = z.object({
 
 export const adjustmentSchema = z.object({
   organizationId: z.string().min(1),
-  amountMinor: z.number().int().refine((v) => v !== 0, 'Montante não pode ser zero'),
+  amountMinor: z
+    .number()
+    .int()
+    .refine((v) => v !== 0, 'Montante não pode ser zero'),
   reason: z.string().trim().min(5).max(500),
   idempotencyKey: z.string().min(8).max(80),
 });
@@ -166,7 +172,11 @@ export const fxQuoteSchema = z.object({
   currency: z.string().length(3),
   rate: z.string().regex(/^\d+(\.\d{1,6})?$/, 'Taxa: até 6 casas decimais'),
   source: z.string().trim().min(2).max(120),
-  validHours: z.number().int().min(1).max(24 * 31),
+  validHours: z
+    .number()
+    .int()
+    .min(1)
+    .max(24 * 31),
 });
 
 export const feeRuleSchema = z.object({
@@ -187,7 +197,12 @@ export const adAccountMapSchema = z.object({
 });
 
 export const audienceTemplateUpsertSchema = z.object({
-  slug: z.string().trim().min(2).max(80).regex(/^[a-z0-9-]+$/),
+  slug: z
+    .string()
+    .trim()
+    .min(2)
+    .max(80)
+    .regex(/^[a-z0-9-]+$/),
   name: z.string().trim().min(2).max(120),
   category: z.string().trim().min(2).max(80),
   aliases: z.array(z.string().max(80)).max(30),

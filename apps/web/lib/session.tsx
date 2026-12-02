@@ -4,14 +4,35 @@ import { useRouter } from 'next/navigation';
 import { api, ApiError, getOrgId, setOrgId } from './api';
 
 export interface Me {
-  user: { id: string; email: string; name: string; emailVerified: boolean; mfaEnabled: boolean; internalRoles: string[]; permissions: string[] };
+  user: {
+    id: string;
+    email: string;
+    name: string;
+    emailVerified: boolean;
+    mfaEnabled: boolean;
+    internalRoles: string[];
+    permissions: string[];
+  };
   session: { mfaVerified: boolean; activeOrganizationId: string | null };
   organizations: { id: string; name: string; role: string; status: string }[];
 }
 
-const Ctx = createContext<{ me: Me | null; loading: boolean; orgId: string | null; switchOrg: (id: string) => Promise<void>; refresh: () => Promise<void>; logout: () => Promise<void> } | null>(null);
+const Ctx = createContext<{
+  me: Me | null;
+  loading: boolean;
+  orgId: string | null;
+  switchOrg: (id: string) => Promise<void>;
+  refresh: () => Promise<void>;
+  logout: () => Promise<void>;
+} | null>(null);
 
-export function SessionProvider({ children, require = true }: { children: React.ReactNode; require?: boolean }) {
+export function SessionProvider({
+  children,
+  require = true,
+}: {
+  children: React.ReactNode;
+  require?: boolean;
+}) {
   const [me, setMe] = useState<Me | null>(null);
   const [loading, setLoading] = useState(true);
   const [orgId, setOrg] = useState<string | null>(null);
@@ -21,12 +42,17 @@ export function SessionProvider({ children, require = true }: { children: React.
       const m = await api.get<Me>('/auth/me');
       setMe(m);
       const stored = getOrgId();
-      const valid = m.organizations.find((o) => o.id === stored)?.id ?? m.session.activeOrganizationId ?? m.organizations[0]?.id ?? null;
+      const valid =
+        m.organizations.find((o) => o.id === stored)?.id ??
+        m.session.activeOrganizationId ??
+        m.organizations[0]?.id ??
+        null;
       setOrgId(valid);
       setOrg(valid);
     } catch (e) {
       setMe(null);
-      if (require && e instanceof ApiError && e.status === 401) router.replace(`/entrar?voltar=${encodeURIComponent(window.location.pathname)}`);
+      if (require && e instanceof ApiError && e.status === 401)
+        router.replace(`/entrar?voltar=${encodeURIComponent(window.location.pathname)}`);
     } finally {
       setLoading(false);
     }

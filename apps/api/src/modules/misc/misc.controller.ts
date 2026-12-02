@@ -7,7 +7,15 @@ import { AppConfig } from '@pm2/config';
 import { n } from '@pm2/database';
 import { DomainError, PrismaFakeChargeStore } from '@pm2/domain';
 import { FakePaymentProvider, PaymentProvider } from '@pm2/integrations';
-import { AuthUser, CurrentOrg, CurrentUser, OrgContext, Public, RequireOrg, SkipCsrf } from '../../common/context';
+import {
+  AuthUser,
+  CurrentOrg,
+  CurrentUser,
+  OrgContext,
+  Public,
+  RequireOrg,
+  SkipCsrf,
+} from '../../common/context';
 import { MailerService } from '../../common/mailer.service';
 import { PrismaService } from '../../common/prisma.service';
 import { APP_CONFIG, PAYMENT_PROVIDER } from '../../common/tokens';
@@ -16,7 +24,10 @@ import { Z } from '../../common/zod.pipe';
 @ApiTags('health')
 @Controller()
 export class HealthController {
-  constructor(private readonly db: PrismaService, @Inject(APP_CONFIG) private readonly cfg: AppConfig) {}
+  constructor(
+    private readonly db: PrismaService,
+    @Inject(APP_CONFIG) private readonly cfg: AppConfig,
+  ) {}
 
   @Public()
   @Get('health')
@@ -31,13 +42,19 @@ export class HealthController {
     const checks: Record<string, boolean> = {};
     try {
       await this.db.$queryRaw`SELECT 1`;
-      const pending = await this.db.$queryRaw<{ n: bigint }[]>`SELECT COUNT(*) AS n FROM _prisma_migrations WHERE finished_at IS NULL`;
+      const pending = await this.db.$queryRaw<
+        { n: bigint }[]
+      >`SELECT COUNT(*) AS n FROM _prisma_migrations WHERE finished_at IS NULL`;
       checks.mysql = Number(pending[0].n) === 0;
     } catch {
       checks.mysql = false;
     }
     if (this.cfg.REDIS_URL) {
-      const r = new Redis(this.cfg.REDIS_URL, { lazyConnect: true, maxRetriesPerRequest: 0, connectTimeout: 2000 });
+      const r = new Redis(this.cfg.REDIS_URL, {
+        lazyConnect: true,
+        maxRetriesPerRequest: 0,
+        connectTimeout: 2000,
+      });
       try {
         await r.connect();
         checks.redis = (await r.ping()) === 'PONG';
@@ -60,15 +77,33 @@ export class NotificationsController {
   @RequireOrg()
   @Get()
   async list(@CurrentOrg() org: OrgContext) {
-    const rows = await this.db.notification.findMany({ where: { organizationId: org.id, audience: 'CLIENT' }, orderBy: { createdAt: 'desc' }, take: 50 });
-    return { unread: rows.filter((r) => !r.readAt).length, items: rows.map((r) => ({ id: r.id, type: r.type, title: r.title, body: r.body, link: r.link, readAt: r.readAt, createdAt: r.createdAt })) };
+    const rows = await this.db.notification.findMany({
+      where: { organizationId: org.id, audience: 'CLIENT' },
+      orderBy: { createdAt: 'desc' },
+      take: 50,
+    });
+    return {
+      unread: rows.filter((r) => !r.readAt).length,
+      items: rows.map((r) => ({
+        id: r.id,
+        type: r.type,
+        title: r.title,
+        body: r.body,
+        link: r.link,
+        readAt: r.readAt,
+        createdAt: r.createdAt,
+      })),
+    };
   }
 
   @RequireOrg()
   @HttpCode(200)
   @Post('read-all')
   async readAll(@CurrentOrg() org: OrgContext) {
-    await this.db.notification.updateMany({ where: { organizationId: org.id, audience: 'CLIENT', readAt: null }, data: { readAt: new Date() } });
+    await this.db.notification.updateMany({
+      where: { organizationId: org.id, audience: 'CLIENT', readAt: null },
+      data: { readAt: new Date() },
+    });
     return { ok: true };
   }
 }
@@ -81,19 +116,38 @@ export class ReportsController {
 
   private async rows(orgId: string, from?: string, to?: string, campaignId?: string, provider?: string) {
     const where: any = { organizationId: orgId };
-    if (from || to) where.date = { ...(from ? { gte: new Date(from + 'T00:00:00Z') } : {}), ...(to ? { lte: new Date(to + 'T00:00:00Z') } : {}) };
+    if (from || to)
+      where.date = {
+        ...(from ? { gte: new Date(from + 'T00:00:00Z') } : {}),
+        ...(to ? { lte: new Date(to + 'T00:00:00Z') } : {}),
+      };
     if (campaignId) where.campaignId = campaignId;
     if (provider) where.provider = provider;
     return this.db.metricsDaily.findMany({ where, orderBy: { date: 'asc' }, take: 5000 });
   }
 
   @Get('summary')
-  async summary(@CurrentOrg() org: OrgContext, @Query('from') from?: string, @Query('to') to?: string, @Query('campaignId') campaignId?: string, @Query('provider') provider?: string) {
+  async summary(
+    @CurrentOrg() org: OrgContext,
+    @Query('from') from?: string,
+    @Query('to') to?: string,
+    @Query('campaignId') campaignId?: string,
+    @Query('provider') provider?: string,
+  ) {
     const rows = await this.rows(org.id, from, to, campaignId, provider);
     const byProvider: Record<string, any> = {};
     for (const r of rows) {
       const k = `${r.provider}:${r.currency}`;
-      byProvider[k] ??= { provider: r.provider, currency: r.currency, spendMinor: 0, impressions: 0, clicks: 0, leads: 0, conversations: 0, reachDailySum: 0 };
+      byProvider[k] ??= {
+        provider: r.provider,
+        currency: r.currency,
+        spendMinor: 0,
+        impressions: 0,
+        clicks: 0,
+        leads: 0,
+        conversations: 0,
+        reachDailySum: 0,
+      };
       const b = byProvider[k];
       b.spendMinor += n(r.spendMinor);
       b.impressions += n(r.impressions);
@@ -129,22 +183,65 @@ export class ReportsController {
       lastSyncAt: last,
       mock: rows.some((r) => r.isMock),
       roas: null,
-      notes: ['Alcance não é somado entre plataformas nem entre dias como pessoas únicas.', 'ROAS indisponível: não existem receitas/conversões mensuráveis configuradas.', 'As plataformas podem actualizar métricas com atraso de até 72 h.'],
+      notes: [
+        'Alcance não é somado entre plataformas nem entre dias como pessoas únicas.',
+        'ROAS indisponível: não existem receitas/conversões mensuráveis configuradas.',
+        'As plataformas podem actualizar métricas com atraso de até 72 h.',
+      ],
     };
   }
 
   @Get('export.csv')
-  async csv(@CurrentOrg() org: OrgContext, @Res() res: Response, @Query('from') from?: string, @Query('to') to?: string, @Query('campaignId') campaignId?: string) {
+  async csv(
+    @CurrentOrg() org: OrgContext,
+    @Res() res: Response,
+    @Query('from') from?: string,
+    @Query('to') to?: string,
+    @Query('campaignId') campaignId?: string,
+  ) {
     const rows = await this.rows(org.id, from, to, campaignId);
-    const camps = await this.db.campaign.findMany({ where: { id: { in: [...new Set(rows.map((r) => r.campaignId))] } }, select: { id: true, name: true } });
+    const camps = await this.db.campaign.findMany({
+      where: { id: { in: [...new Set(rows.map((r) => r.campaignId))] } },
+      select: { id: true, name: true },
+    });
     const esc = (v: unknown) => {
       const s = String(v ?? '');
       const safe = /^[=+\-@\t\r]/.test(s) ? `'${s}` : s; // protecção contra CSV injection
       return `"${safe.replace(/"/g, '""')}"`;
     };
-    const lines = [['data', 'campanha', 'plataforma', 'moeda', 'gasto', 'impressoes', 'alcance_diario', 'cliques', 'leads', 'conversas', 'modo'].join(',')];
+    const lines = [
+      [
+        'data',
+        'campanha',
+        'plataforma',
+        'moeda',
+        'gasto',
+        'impressoes',
+        'alcance_diario',
+        'cliques',
+        'leads',
+        'conversas',
+        'modo',
+      ].join(','),
+    ];
     for (const r of rows) {
-      lines.push([r.date.toISOString().slice(0, 10), camps.find((c) => c.id === r.campaignId)?.name, r.provider, r.currency, (n(r.spendMinor) / 100).toFixed(2), n(r.impressions), n(r.reach), n(r.clicks), r.leads, r.conversations, r.isMock ? 'MOCK' : 'REAL'].map(esc).join(','));
+      lines.push(
+        [
+          r.date.toISOString().slice(0, 10),
+          camps.find((c) => c.id === r.campaignId)?.name,
+          r.provider,
+          r.currency,
+          (n(r.spendMinor) / 100).toFixed(2),
+          n(r.impressions),
+          n(r.reach),
+          n(r.clicks),
+          r.leads,
+          r.conversations,
+          r.isMock ? 'MOCK' : 'REAL',
+        ]
+          .map(esc)
+          .join(','),
+      );
     }
     res.setHeader('Content-Type', 'text/csv; charset=utf-8');
     res.setHeader('Content-Disposition', 'attachment; filename="pm2-relatorio.csv"');
@@ -161,18 +258,45 @@ export class LeadsSupportController {
   @Get('leads')
   async leads(@CurrentOrg() org: OrgContext) {
     const count = await this.db.lead.count({ where: { organizationId: org.id } });
-    return { items: [], total: count, available: false, reason: 'A recolha de leads exige a permissão leads_retrieval aprovada pela Meta e formulários instantâneos. Ainda não activo.' };
+    return {
+      items: [],
+      total: count,
+      available: false,
+      reason:
+        'A recolha de leads exige a permissão leads_retrieval aprovada pela Meta e formulários instantâneos. Ainda não activo.',
+    };
   }
 
   @Get('support/tickets')
   async tickets(@CurrentOrg() org: OrgContext) {
-    return this.db.supportTicket.findMany({ where: { organizationId: org.id }, orderBy: { createdAt: 'desc' }, take: 50 });
+    return this.db.supportTicket.findMany({
+      where: { organizationId: org.id },
+      orderBy: { createdAt: 'desc' },
+      take: 50,
+    });
   }
 
   @Post('support/tickets')
-  async create(@CurrentUser() u: AuthUser, @CurrentOrg() org: OrgContext, @Body(Z(z.object({ subject: z.string().trim().min(3).max(200), body: z.string().trim().min(5).max(5000) }))) b: { subject: string; body: string }) {
-    const t = await this.db.supportTicket.create({ data: { organizationId: org.id, createdById: u.id, subject: b.subject, body: b.body } });
-    await this.db.notification.create({ data: { audience: 'ADMIN', type: 'admin.support.ticket', title: 'Novo pedido de suporte', body: b.subject, link: '/admin/suporte' } });
+  async create(
+    @CurrentUser() u: AuthUser,
+    @CurrentOrg() org: OrgContext,
+    @Body(
+      Z(z.object({ subject: z.string().trim().min(3).max(200), body: z.string().trim().min(5).max(5000) })),
+    )
+    b: { subject: string; body: string },
+  ) {
+    const t = await this.db.supportTicket.create({
+      data: { organizationId: org.id, createdById: u.id, subject: b.subject, body: b.body },
+    });
+    await this.db.notification.create({
+      data: {
+        audience: 'ADMIN',
+        type: 'admin.support.ticket',
+        title: 'Novo pedido de suporte',
+        body: b.subject,
+        link: '/admin/suporte',
+      },
+    });
     return { id: t.id };
   }
 }
@@ -183,10 +307,16 @@ export class LeadsSupportController {
 @SkipCsrf()
 @Controller('dev')
 export class DevController {
-  constructor(private readonly db: PrismaService, private readonly mailer: MailerService, @Inject(APP_CONFIG) private readonly cfg: AppConfig, @Inject(PAYMENT_PROVIDER) private readonly payments: PaymentProvider) {}
+  constructor(
+    private readonly db: PrismaService,
+    private readonly mailer: MailerService,
+    @Inject(APP_CONFIG) private readonly cfg: AppConfig,
+    @Inject(PAYMENT_PROVIDER) private readonly payments: PaymentProvider,
+  ) {}
 
   private guard() {
-    if (!this.cfg.isTestLike || this.cfg.isProduction) throw new DomainError('NOT_FOUND', 'Não encontrado', 404);
+    if (!this.cfg.isTestLike || this.cfg.isProduction)
+      throw new DomainError('NOT_FOUND', 'Não encontrado', 404);
   }
 
   @Get('outbox')
@@ -199,8 +329,10 @@ export class DevController {
   @Post('fake-payments/:intentId/:status')
   async simulate(@Param('intentId') intentId: string, @Param('status') status: string) {
     this.guard();
-    if (!(this.payments instanceof FakePaymentProvider)) throw new DomainError('NOT_FAKE', 'Provedor fake inactivo', 409);
-    if (!['SUCCEEDED', 'FAILED', 'EXPIRED', 'CANCELLED'].includes(status)) throw new DomainError('VALIDATION', 'Estado inválido', 422);
+    if (!(this.payments instanceof FakePaymentProvider))
+      throw new DomainError('NOT_FAKE', 'Provedor fake inactivo', 409);
+    if (!['SUCCEEDED', 'FAILED', 'EXPIRED', 'CANCELLED'].includes(status))
+      throw new DomainError('VALIDATION', 'Estado inválido', 422);
     const i = await this.db.paymentIntent.findUniqueOrThrow({ where: { id: intentId } });
     await this.payments.simulate(i.providerChargeId!, status as any);
     return { ok: true, note: 'Simulação FAKE — envie agora o webhook ou aguarde o polling.' };

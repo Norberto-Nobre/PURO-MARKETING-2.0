@@ -1,5 +1,18 @@
 import { describe, expect, it, vi } from 'vitest';
-import { GraphClient, classifyMetaError, MetaAdsAdapter, MockMetaAdapter, mapObjective, normalizeMetaStatus, specialAdCategories, buildAuthorizeUrl, ExternalObjectStore, ExternalObjectRecord, PublishContext, UnavailableAdapter } from './index';
+import {
+  GraphClient,
+  classifyMetaError,
+  MetaAdsAdapter,
+  MockMetaAdapter,
+  mapObjective,
+  normalizeMetaStatus,
+  specialAdCategories,
+  buildAuthorizeUrl,
+  ExternalObjectStore,
+  ExternalObjectRecord,
+  PublishContext,
+  UnavailableAdapter,
+} from './index';
 
 function memStore(): ExternalObjectStore & { rows: Map<string, ExternalObjectRecord> } {
   const rows = new Map<string, ExternalObjectRecord>();
@@ -9,7 +22,11 @@ function memStore(): ExternalObjectStore & { rows: Map<string, ExternalObjectRec
       return rows.get(k) ?? null;
     },
     async save(r) {
-      rows.set(r.idempotencyKey, { objectType: r.objectType, externalId: r.externalId, idempotencyKey: r.idempotencyKey });
+      rows.set(r.idempotencyKey, {
+        objectType: r.objectType,
+        externalId: r.externalId,
+        idempotencyKey: r.idempotencyKey,
+      });
     },
   };
 }
@@ -30,7 +47,12 @@ const ctx: PublishContext = {
   whatsappNumber: '+244923000000',
   pageId: 'page_1',
   instagramAccountId: 'ig_1',
-  media: { type: 'IMAGE', bytes: async () => Buffer.from([0xff, 0xd8, 0xff]), filename: 'a.jpg', mime: 'image/jpeg' },
+  media: {
+    type: 'IMAGE',
+    bytes: async () => Buffer.from([0xff, 0xd8, 0xff]),
+    filename: 'a.jpg',
+    mime: 'image/jpeg',
+  },
   lifetimeBudgetMinor: 948500,
   startTime: new Date('2027-01-09T23:00:00Z'),
   endTime: new Date('2027-01-16T23:00:00Z'),
@@ -54,9 +76,17 @@ describe('Graph API client', () => {
     let n = 0;
     const f = vi.fn(async () => {
       n++;
-      return n < 3 ? new Response(JSON.stringify({ error: { code: 2, is_transient: true } }), { status: 500 }) : new Response(JSON.stringify({ id: 'ok' }));
+      return n < 3
+        ? new Response(JSON.stringify({ error: { code: 2, is_transient: true } }), { status: 500 })
+        : new Response(JSON.stringify({ id: 'ok' }));
     });
-    const g = new GraphClient({ version: 'v99.0', accessToken: 't', appSecret: 's', fetchImpl: f as any, sleepFn: async () => {} });
+    const g = new GraphClient({
+      version: 'v99.0',
+      accessToken: 't',
+      appSecret: 's',
+      fetchImpl: f as any,
+      sleepFn: async () => {},
+    });
     expect((await g.request('GET', 'me')).id).toBe('ok');
     expect(f).toHaveBeenCalledTimes(3);
     const url = new URL((f.mock.calls[0] as any)[0]);
@@ -66,7 +96,18 @@ describe('Graph API client', () => {
     expect(f).toHaveBeenCalledTimes(4);
   });
   it('OAuth URL inclui state e config_id', () => {
-    const u = new URL(buildAuthorizeUrl({ appId: '1', appSecret: 's', redirectUri: 'https://x.ao/api/integrations/meta/callback', configId: 'cfg', version: 'v99.0' }, 'STATE'));
+    const u = new URL(
+      buildAuthorizeUrl(
+        {
+          appId: '1',
+          appSecret: 's',
+          redirectUri: 'https://x.ao/api/integrations/meta/callback',
+          configId: 'cfg',
+          version: 'v99.0',
+        },
+        'STATE',
+      ),
+    );
     expect(u.searchParams.get('state')).toBe('STATE');
     expect(u.searchParams.get('config_id')).toBe('cfg');
     expect(u.searchParams.get('client_secret')).toBeNull();
@@ -75,7 +116,10 @@ describe('Graph API client', () => {
 
 describe('mapeamentos Meta', () => {
   it('mensagens WhatsApp → OUTCOME_ENGAGEMENT + destination WHATSAPP', () => {
-    expect(mapObjective('MESSAGES', 'WHATSAPP')).toMatchObject({ objective: 'OUTCOME_ENGAGEMENT', destinationType: 'WHATSAPP' });
+    expect(mapObjective('MESSAGES', 'WHATSAPP')).toMatchObject({
+      objective: 'OUTCOME_ENGAGEMENT',
+      destinationType: 'WHATSAPP',
+    });
     expect(mapObjective('TRAFFIC', 'WEBSITE').objective).toBe('OUTCOME_TRAFFIC');
   });
   it('categorias especiais e estados', () => {
@@ -96,7 +140,8 @@ describe('MetaAdsAdapter.publishPaused (fetch simulado)', () => {
         const body: Record<string, string> = {};
         if (init.body instanceof URLSearchParams) init.body.forEach((v, k) => (body[k] = v));
         posts.push({ path: u.pathname, body });
-        if (u.pathname.endsWith('/adimages')) return new Response(JSON.stringify({ images: { 'a.jpg': { hash: 'HASH1' } } }));
+        if (u.pathname.endsWith('/adimages'))
+          return new Response(JSON.stringify({ images: { 'a.jpg': { hash: 'HASH1' } } }));
         return new Response(JSON.stringify({ id: `ext_${++id}` }));
       }
       return new Response(JSON.stringify({ data: [] }));
@@ -106,7 +151,9 @@ describe('MetaAdsAdapter.publishPaused (fetch simulado)', () => {
 
   it('cria todos os objectos em PAUSED, por ordem, e não duplica ao repetir', async () => {
     const { f, posts } = fakeGraph();
-    const a = new MetaAdsAdapter(new GraphClient({ version: 'v99.0', accessToken: 't', fetchImpl: f as any }));
+    const a = new MetaAdsAdapter(
+      new GraphClient({ version: 'v99.0', accessToken: 't', fetchImpl: f as any }),
+    );
     const store = memStore();
     const r = await a.publishPaused(ctx, store);
     expect(r.objects.map((o) => o.objectType)).toEqual(['CAMPAIGN', 'ADSET', 'IMAGE', 'CREATIVE', 'AD']);
@@ -129,14 +176,18 @@ describe('MetaAdsAdapter.publishPaused (fetch simulado)', () => {
     const f = vi.fn(async (url: string, init?: RequestInit) => {
       const u = new URL(url);
       if (!init?.method || init.method === 'GET') {
-        if (u.pathname.endsWith('/campaigns')) return new Response(JSON.stringify({ data: [{ id: 'existing_camp', name: 'x [pm2-v1]' }] }));
+        if (u.pathname.endsWith('/campaigns'))
+          return new Response(JSON.stringify({ data: [{ id: 'existing_camp', name: 'x [pm2-v1]' }] }));
         return new Response(JSON.stringify({ data: [] }));
       }
-      if (u.pathname.endsWith('/adimages')) return new Response(JSON.stringify({ images: { a: { hash: 'H' } } }));
+      if (u.pathname.endsWith('/adimages'))
+        return new Response(JSON.stringify({ images: { a: { hash: 'H' } } }));
       if (u.pathname.endsWith('/campaigns')) throw new Error('should not create campaign again');
       return new Response(JSON.stringify({ id: 'new' }));
     });
-    const a = new MetaAdsAdapter(new GraphClient({ version: 'v99.0', accessToken: 't', fetchImpl: f as any }));
+    const a = new MetaAdsAdapter(
+      new GraphClient({ version: 'v99.0', accessToken: 't', fetchImpl: f as any }),
+    );
     const store = memStore();
     const r = await a.publishPaused(ctx, store);
     expect(r.objects[0].externalId).toBe('existing_camp');

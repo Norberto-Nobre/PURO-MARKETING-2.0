@@ -12,7 +12,11 @@ export default defineConfig({
         plugins,
         test: {
           name: 'unit',
-          include: ['packages/*/src/**/*.test.ts', 'apps/api/src/**/*.test.ts', 'apps/worker/src/**/*.test.ts'],
+          include: [
+            'packages/*/src/**/*.test.ts',
+            'apps/api/src/**/*.test.ts',
+            'apps/worker/src/**/*.test.ts',
+          ],
           environment: 'node',
         },
       },

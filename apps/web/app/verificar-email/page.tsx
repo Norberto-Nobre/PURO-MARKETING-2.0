@@ -16,13 +16,25 @@ function Inner() {
       setMsg('Ligação incompleta.');
       return;
     }
-    api.post('/auth/verify-email', { token }).then(() => setState('ok')).catch((e) => {
-      setState('error');
-      setMsg(e instanceof ApiError ? e.message : 'Erro inesperado');
-    });
+    api
+      .post('/auth/verify-email', { token })
+      .then(() => setState('ok'))
+      .catch((e) => {
+        setState('error');
+        setMsg(e instanceof ApiError ? e.message : 'Erro inesperado');
+      });
   }, [token]);
   if (state === 'loading') return <LoadingBlock label="A confirmar…" />;
-  return state === 'ok' ? <Alert tone="success" title="E-mail confirmado">Já pode enviar campanhas. <Link href="/app" className="underline">Ir para o painel</Link></Alert> : <Alert tone="error">{msg}</Alert>;
+  return state === 'ok' ? (
+    <Alert tone="success" title="E-mail confirmado">
+      Já pode enviar campanhas.{' '}
+      <Link href="/app" className="underline">
+        Ir para o painel
+      </Link>
+    </Alert>
+  ) : (
+    <Alert tone="error">{msg}</Alert>
+  );
 }
 export default function Verificar() {
   return (

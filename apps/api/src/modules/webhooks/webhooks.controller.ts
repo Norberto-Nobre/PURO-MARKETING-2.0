@@ -18,13 +18,19 @@ import { APP_CONFIG, PAYMENT_PROVIDER } from '../../common/tokens';
 @Controller('webhooks')
 export class WebhooksController {
   private readonly log = new Logger('Webhook');
-  constructor(private readonly db: PrismaService, @Inject(PAYMENT_PROVIDER) private readonly payments: PaymentProvider, @Inject(APP_CONFIG) private readonly cfg: AppConfig) {}
+  constructor(
+    private readonly db: PrismaService,
+    @Inject(PAYMENT_PROVIDER) private readonly payments: PaymentProvider,
+    @Inject(APP_CONFIG) private readonly cfg: AppConfig,
+  ) {}
 
   @Throttle({ default: { limit: 120, ttl: 60_000 } })
   @HttpCode(200)
   @Post('appypay')
   async appypay(@Req() req: AppRequest, @Query('token') token?: string) {
-    if (!verifyCallbackToken(this.cfg.APPYPAY_WEBHOOK_SECRET, typeof token === 'string' ? token : undefined)) {
+    if (
+      !verifyCallbackToken(this.cfg.APPYPAY_WEBHOOK_SECRET, typeof token === 'string' ? token : undefined)
+    ) {
       this.log.warn('Webhook AppyPay com token de callback inválido');
       return { received: false };
     }

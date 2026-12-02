@@ -2,7 +2,18 @@ import { Inject, Injectable } from '@nestjs/common';
 import argon2 from 'argon2';
 import { AppConfig } from '@pm2/config';
 import { RegisterInput } from '@pm2/contracts';
-import { DomainError, audit, decryptSecret, encryptSecret, generateTotpSecret, KeyRing, otpauthUrl, randomToken, sha256, verifyTotp } from '@pm2/domain';
+import {
+  DomainError,
+  audit,
+  decryptSecret,
+  encryptSecret,
+  generateTotpSecret,
+  KeyRing,
+  otpauthUrl,
+  randomToken,
+  sha256,
+  verifyTotp,
+} from '@pm2/domain';
 import { MailerService } from '../../common/mailer.service';
 import { PrismaService } from '../../common/prisma.service';
 import { APP_CONFIG, KEY_RING } from '../../common/tokens';
@@ -34,16 +45,30 @@ export class AuthService {
     const exists = await this.db.user.findUnique({ where: { email: input.email } });
     if (exists) {
       // Resposta neutra: não revela se o e-mail já existe; avisa o titular por e-mail.
-      await this.mailer.send({ to: input.email, subject: 'PM2.0 — tentativa de registo', text: 'Já existe uma conta com este e-mail. Se esqueceu a palavra-passe, use a recuperação.' });
+      await this.mailer.send({
+        to: input.email,
+        subject: 'PM2.0 — tentativa de registo',
+        text: 'Já existe uma conta com este e-mail. Se esqueceu a palavra-passe, use a recuperação.',
+      });
       return { userId: null };
     }
     const passwordHash = await this.hash(input.password);
     const { user, org } = await this.db.$transaction(async (tx) => {
-      const user = await tx.user.create({ data: { email: input.email, name: input.name, passwordHash, termsAcceptedAt: new Date() } });
+      const user = await tx.user.create({
+        data: { email: input.email, name: input.name, passwordHash, termsAcceptedAt: new Date() },
+      });
       const org = await tx.organization.create({ data: { name: input.organizationName } });
       await tx.membership.create({ data: { userId: user.id, organizationId: org.id, role: 'OWNER' } });
       await tx.wallet.create({ data: { organizationId: org.id } });
-      await audit(tx, { actorType: 'USER', actorUserId: user.id, organizationId: org.id, action: 'auth.register', targetType: 'user', targetId: user.id, ip });
+      await audit(tx, {
+        actorType: 'USER',
+        actorUserId: user.id,
+        organizationId: org.id,
+        action: 'auth.register',
+        targetType: 'user',
+        targetId: user.id,
+        ip,
+      });
       return { user, org };
     });
     await this.sendVerification(user.id, user.email);
@@ -52,40 +77,75 @@ export class AuthService {
 
   async sendVerification(userId: string, email: string) {
     const token = randomToken();
-    await this.db.userToken.create({ data: { userId, type: 'EMAIL_VERIFY', tokenHash: sha256(token), expiresAt: new Date(Date.now() + 48 * 3600_000) } });
-    await this.mailer.send({ to: email, subject: 'PM2.0 — confirme o seu e-mail', text: `Confirme o seu e-mail: ${this.link(`/verificar-email?token=${token}`)}` });
+    await this.db.userToken.create({
+      data: {
+        userId,
+        type: 'EMAIL_VERIFY',
+        tokenHash: sha256(token),
+        expiresAt: new Date(Date.now() + 48 * 3600_000),
+      },
+    });
+    await this.mailer.send({
+      to: email,
+      subject: 'PM2.0 — confirme o seu e-mail',
+      text: `Confirme o seu e-mail: ${this.link(`/verificar-email?token=${token}`)}`,
+    });
   }
 
   async verifyEmail(token: string) {
     const t = await this.db.userToken.findUnique({ where: { tokenHash: sha256(token) } });
-    if (!t || t.type !== 'EMAIL_VERIFY' || t.usedAt || t.expiresAt < new Date()) throw new DomainError('TOKEN_INVALID', 'Ligação inválida ou expirada', 400);
+    if (!t || t.type !== 'EMAIL_VERIFY' || t.usedAt || t.expiresAt < new Date())
+      throw new DomainError('TOKEN_INVALID', 'Ligação inválida ou expirada', 400);
     await this.db.$transaction([
       this.db.userToken.update({ where: { id: t.id }, data: { usedAt: new Date() } }),
       this.db.user.update({ where: { id: t.userId }, data: { emailVerifiedAt: new Date() } }),
     ]);
   }
 
-  async login(email: string, password: string, mfaCode: string | undefined, meta: { ip: string | null; ua?: string }) {
-    const user = await this.db.user.findUnique({ where: { email }, include: { roles: true, memberships: { where: { status: 'ACTIVE' }, take: 1 } } });
+  async login(
+    email: string,
+    password: string,
+    mfaCode: string | undefined,
+    meta: { ip: string | null; ua?: string },
+  ) {
+    const user = await this.db.user.findUnique({
+      where: { email },
+      include: { roles: true, memberships: { where: { status: 'ACTIVE' }, take: 1 } },
+    });
     if (!user || user.deletedAt) {
       DUMMY_HASH ??= this.hash('dummy-password-for-timing-1');
       await argon2.verify(await DUMMY_HASH, password).catch(() => false);
       throw new DomainError('INVALID_CREDENTIALS', 'E-mail ou palavra-passe incorrectos', 401);
     }
-    if (user.lockedUntil && user.lockedUntil > new Date()) throw new DomainError('LOCKED', 'Conta temporariamente bloqueada por tentativas falhadas. Tente mais tarde.', 423);
+    if (user.lockedUntil && user.lockedUntil > new Date())
+      throw new DomainError(
+        'LOCKED',
+        'Conta temporariamente bloqueada por tentativas falhadas. Tente mais tarde.',
+        423,
+      );
     const ok = await argon2.verify(user.passwordHash, password).catch(() => false);
     if (!ok) {
       const failed = user.failedLogins + 1;
-      await this.db.user.update({ where: { id: user.id }, data: { failedLogins: failed, lockedUntil: failed >= MAX_FAILED ? new Date(Date.now() + LOCK_MS) : null } });
-      await this.db.auditLog.create({ data: { actorType: 'USER', actorUserId: user.id, action: 'auth.login_failed', ip: meta.ip } });
+      await this.db.user.update({
+        where: { id: user.id },
+        data: {
+          failedLogins: failed,
+          lockedUntil: failed >= MAX_FAILED ? new Date(Date.now() + LOCK_MS) : null,
+        },
+      });
+      await this.db.auditLog.create({
+        data: { actorType: 'USER', actorUserId: user.id, action: 'auth.login_failed', ip: meta.ip },
+      });
       throw new DomainError('INVALID_CREDENTIALS', 'E-mail ou palavra-passe incorrectos', 401);
     }
-    if (user.status !== 'ACTIVE') throw new DomainError('SUSPENDED', 'Conta suspensa. Contacte o suporte.', 403);
+    if (user.status !== 'ACTIVE')
+      throw new DomainError('SUSPENDED', 'Conta suspensa. Contacte o suporte.', 403);
     let mfaVerified = false;
     if (user.mfaEnabledAt && user.mfaSecretEnc) {
       if (!mfaCode) throw new DomainError('MFA_REQUIRED', 'Introduza o código de dois factores', 401);
       const secret = decryptSecret(this.requireRing(), user.mfaSecretEnc, `mfa:${user.id}`);
-      if (!verifyTotp(secret, mfaCode)) throw new DomainError('MFA_INVALID', 'Código de dois factores inválido', 401);
+      if (!verifyTotp(secret, mfaCode))
+        throw new DomainError('MFA_INVALID', 'Código de dois factores inválido', 401);
       mfaVerified = true;
     }
     const token = randomToken();
@@ -100,9 +160,26 @@ export class AuthService {
         expiresAt: new Date(Date.now() + SESSION_TTL_MS),
       },
     });
-    await this.db.user.update({ where: { id: user.id }, data: { failedLogins: 0, lockedUntil: null, lastLoginAt: new Date() } });
-    await this.db.auditLog.create({ data: { actorType: 'USER', actorUserId: user.id, action: 'auth.login', ip: meta.ip, targetType: 'session', targetId: session.id } });
-    return { token, expiresAt: session.expiresAt, isInternal: user.roles.length > 0, mfaEnabled: !!user.mfaEnabledAt };
+    await this.db.user.update({
+      where: { id: user.id },
+      data: { failedLogins: 0, lockedUntil: null, lastLoginAt: new Date() },
+    });
+    await this.db.auditLog.create({
+      data: {
+        actorType: 'USER',
+        actorUserId: user.id,
+        action: 'auth.login',
+        ip: meta.ip,
+        targetType: 'session',
+        targetId: session.id,
+      },
+    });
+    return {
+      token,
+      expiresAt: session.expiresAt,
+      isInternal: user.roles.length > 0,
+      mfaEnabled: !!user.mfaEnabledAt,
+    };
   }
 
   async logout(sessionId: string) {
@@ -113,21 +190,41 @@ export class AuthService {
     const user = await this.db.user.findUnique({ where: { email } });
     if (!user || user.deletedAt) return; // resposta neutra
     const token = randomToken();
-    await this.db.userToken.create({ data: { userId: user.id, type: 'PASSWORD_RESET', tokenHash: sha256(token), expiresAt: new Date(Date.now() + 3600_000) } });
-    await this.mailer.send({ to: email, subject: 'PM2.0 — recuperar palavra-passe', text: `Defina uma nova palavra-passe (válido 1 hora): ${this.link(`/recuperar?token=${token}`)}` });
+    await this.db.userToken.create({
+      data: {
+        userId: user.id,
+        type: 'PASSWORD_RESET',
+        tokenHash: sha256(token),
+        expiresAt: new Date(Date.now() + 3600_000),
+      },
+    });
+    await this.mailer.send({
+      to: email,
+      subject: 'PM2.0 — recuperar palavra-passe',
+      text: `Defina uma nova palavra-passe (válido 1 hora): ${this.link(`/recuperar?token=${token}`)}`,
+    });
   }
 
   async reset(token: string, password: string) {
     const t = await this.db.userToken.findUnique({ where: { tokenHash: sha256(token) } });
-    if (!t || t.type !== 'PASSWORD_RESET' || t.usedAt || t.expiresAt < new Date()) throw new DomainError('TOKEN_INVALID', 'Ligação inválida ou expirada', 400);
+    if (!t || t.type !== 'PASSWORD_RESET' || t.usedAt || t.expiresAt < new Date())
+      throw new DomainError('TOKEN_INVALID', 'Ligação inválida ou expirada', 400);
     const passwordHash = await this.hash(password);
     await this.db.$transaction([
       this.db.userToken.update({ where: { id: t.id }, data: { usedAt: new Date() } }),
-      this.db.user.update({ where: { id: t.userId }, data: { passwordHash, failedLogins: 0, lockedUntil: null } }),
+      this.db.user.update({
+        where: { id: t.userId },
+        data: { passwordHash, failedLogins: 0, lockedUntil: null },
+      }),
       // Revoga todas as sessões após reposição.
-      this.db.session.updateMany({ where: { userId: t.userId, revokedAt: null }, data: { revokedAt: new Date() } }),
+      this.db.session.updateMany({
+        where: { userId: t.userId, revokedAt: null },
+        data: { revokedAt: new Date() },
+      }),
     ]);
-    await this.db.auditLog.create({ data: { actorType: 'USER', actorUserId: t.userId, action: 'auth.password_reset' } });
+    await this.db.auditLog.create({
+      data: { actorType: 'USER', actorUserId: t.userId, action: 'auth.password_reset' },
+    });
   }
 
   private requireRing(): KeyRing {
@@ -139,7 +236,10 @@ export class AuthService {
     const u = await this.db.user.findUniqueOrThrow({ where: { id: userId } });
     if (u.mfaEnabledAt) throw new DomainError('MFA_ALREADY', 'MFA já está activo', 409);
     const secret = generateTotpSecret();
-    await this.db.user.update({ where: { id: userId }, data: { mfaSecretEnc: encryptSecret(this.requireRing(), secret, `mfa:${userId}`) } });
+    await this.db.user.update({
+      where: { id: userId },
+      data: { mfaSecretEnc: encryptSecret(this.requireRing(), secret, `mfa:${userId}`) },
+    });
     return { secret, otpauthUrl: otpauthUrl(secret, email) };
   }
 
@@ -150,13 +250,16 @@ export class AuthService {
     if (!verifyTotp(secret, code)) throw new DomainError('MFA_INVALID', 'Código inválido', 400);
     await this.db.user.update({ where: { id: userId }, data: { mfaEnabledAt: new Date() } });
     await this.db.session.update({ where: { id: sessionId }, data: { mfaVerified: true } });
-    await this.db.auditLog.create({ data: { actorType: 'USER', actorUserId: userId, action: 'auth.mfa_enabled' } });
+    await this.db.auditLog.create({
+      data: { actorType: 'USER', actorUserId: userId, action: 'auth.mfa_enabled' },
+    });
   }
 
   async mfaVerify(userId: string, sessionId: string, code: string) {
     const u = await this.db.user.findUniqueOrThrow({ where: { id: userId } });
     if (!u.mfaEnabledAt || !u.mfaSecretEnc) throw new DomainError('MFA_NOT_ENABLED', 'MFA não activo', 409);
-    if (!verifyTotp(decryptSecret(this.requireRing(), u.mfaSecretEnc, `mfa:${userId}`), code)) throw new DomainError('MFA_INVALID', 'Código inválido', 400);
+    if (!verifyTotp(decryptSecret(this.requireRing(), u.mfaSecretEnc, `mfa:${userId}`), code))
+      throw new DomainError('MFA_INVALID', 'Código inválido', 400);
     await this.db.session.update({ where: { id: sessionId }, data: { mfaVerified: true } });
   }
 }

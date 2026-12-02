@@ -17,14 +17,31 @@ function Inner() {
       setOrgId(r.organizationId);
       setMsg({ tone: 'success', text: 'Convite aceite.' });
     } catch (e) {
-      setMsg({ tone: 'error', text: e instanceof ApiError ? (e.status === 401 ? 'Entre ou crie conta com o e-mail convidado e volte a abrir esta ligação.' : e.message) : 'Erro' });
+      setMsg({
+        tone: 'error',
+        text:
+          e instanceof ApiError
+            ? e.status === 401
+              ? 'Entre ou crie conta com o e-mail convidado e volte a abrir esta ligação.'
+              : e.message
+            : 'Erro',
+      });
     } finally {
       setBusy(false);
     }
   };
   return (
     <div className="space-y-4">
-      {msg && <Alert tone={msg.tone}>{msg.text} {msg.tone === 'success' && <Link href="/app" className="underline">Abrir painel</Link>}</Alert>}
+      {msg && (
+        <Alert tone={msg.tone}>
+          {msg.text}{' '}
+          {msg.tone === 'success' && (
+            <Link href="/app" className="underline">
+              Abrir painel
+            </Link>
+          )}
+        </Alert>
+      )}
       <Button onClick={accept} loading={busy} className="w-full" disabled={!token}>
         Aceitar convite
       </Button>

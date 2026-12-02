@@ -9,7 +9,14 @@ import { DomainError } from './errors';
  * O cache em `wallets` é actualizado na mesma transacção e é reconciliável a partir do ledger.
  */
 export const SYSTEM = 'SYSTEM';
-export type AccountCode = 'CLIENT_AVAILABLE' | 'CLIENT_RESERVED' | 'PAYMENT_CLEARING' | 'MEDIA_PAYABLE' | 'FEE_REVENUE' | 'TAX_PAYABLE' | 'ADJUSTMENTS';
+export type AccountCode =
+  | 'CLIENT_AVAILABLE'
+  | 'CLIENT_RESERVED'
+  | 'PAYMENT_CLEARING'
+  | 'MEDIA_PAYABLE'
+  | 'FEE_REVENUE'
+  | 'TAX_PAYABLE'
+  | 'ADJUSTMENTS';
 
 export interface LineInput {
   scope: string;
@@ -18,12 +25,18 @@ export interface LineInput {
 }
 
 async function account(tx: Tx, scopeKey: string, code: AccountCode, currency = 'AOA'): Promise<string> {
-  const found = await tx.ledgerAccount.findUnique({ where: { scopeKey_code_currency: { scopeKey, code, currency } } });
+  const found = await tx.ledgerAccount.findUnique({
+    where: { scopeKey_code_currency: { scopeKey, code, currency } },
+  });
   if (found) return found.id;
   try {
     return (await tx.ledgerAccount.create({ data: { scopeKey, code, currency } })).id;
   } catch {
-    return (await tx.ledgerAccount.findUniqueOrThrow({ where: { scopeKey_code_currency: { scopeKey, code, currency } } })).id;
+    return (
+      await tx.ledgerAccount.findUniqueOrThrow({
+        where: { scopeKey_code_currency: { scopeKey, code, currency } },
+      })
+    ).id;
   }
 }
 
@@ -44,12 +57,19 @@ export async function postEntry(tx: Tx, e: PostEntryInput): Promise<{ id: string
   const existing = await tx.ledgerEntry.findUnique({ where: { idempotencyKey: e.idempotencyKey } });
   if (existing) return { id: existing.id, duplicate: true };
   const lines = e.lines.filter((l) => l.amountMinor !== 0);
-  if (lines.length < 2) throw new DomainError('LEDGER_INVALID', 'Lançamento precisa de pelo menos duas linhas');
-  if (lines.some((l) => !Number.isSafeInteger(l.amountMinor))) throw new DomainError('LEDGER_INVALID', 'Montante inválido');
+  if (lines.length < 2)
+    throw new DomainError('LEDGER_INVALID', 'Lançamento precisa de pelo menos duas linhas');
+  if (lines.some((l) => !Number.isSafeInteger(l.amountMinor)))
+    throw new DomainError('LEDGER_INVALID', 'Montante inválido');
   const sum = lines.reduce((s, l) => s + l.amountMinor, 0);
   if (sum !== 0) throw new DomainError('LEDGER_UNBALANCED', `Lançamento desequilibrado (${sum})`);
   const resolved = [];
-  for (const l of lines) resolved.push({ accountId: await account(tx, l.scope, l.code), amountMinor: BigInt(l.amountMinor), currency: 'AOA' });
+  for (const l of lines)
+    resolved.push({
+      accountId: await account(tx, l.scope, l.code),
+      amountMinor: BigInt(l.amountMinor),
+      currency: 'AOA',
+    });
   const entry = await tx.ledgerEntry.create({
     data: {
       organizationId: e.organizationId ?? null,
@@ -73,7 +93,10 @@ export async function ensureWallet(tx: Tx, organizationId: string) {
 }
 
 /** Bloqueia a carteira (SELECT … FOR UPDATE) — serializa operações concorrentes da mesma organização. */
-export async function lockWallet(tx: Tx, organizationId: string): Promise<{ id: string; available: number; reserved: number }> {
+export async function lockWallet(
+  tx: Tx,
+  organizationId: string,
+): Promise<{ id: string; available: number; reserved: number }> {
   await ensureWallet(tx, organizationId);
   const rows = await tx.$queryRaw<{ id: string; a: bigint; r: bigint }[]>`
     SELECT id, cached_available_minor AS a, cached_reserved_minor AS r FROM wallets WHERE organization_id = ${organizationId} FOR UPDATE`;
@@ -84,12 +107,19 @@ export async function lockWallet(tx: Tx, organizationId: string): Promise<{ id: 
 async function bumpWallet(tx: Tx, organizationId: string, dAvail: number, dRes: number) {
   await tx.wallet.update({
     where: { organizationId },
-    data: { cachedAvailableMinor: { increment: BigInt(dAvail) }, cachedReservedMinor: { increment: BigInt(dRes) }, version: { increment: 1 } },
+    data: {
+      cachedAvailableMinor: { increment: BigInt(dAvail) },
+      cachedReservedMinor: { increment: BigInt(dRes) },
+      version: { increment: 1 },
+    },
   });
 }
 
 /** Crédito confirmado (pagamento verificado servidor-servidor). */
-export async function creditTopup(tx: Tx, p: { organizationId: string; amountMinor: number; paymentIntentId: string; createdById?: string }) {
+export async function creditTopup(
+  tx: Tx,
+  p: { organizationId: string; amountMinor: number; paymentIntentId: string; createdById?: string },
+) {
   await lockWallet(tx, p.organizationId);
   const r = await postEntry(tx, {
     organizationId: p.organizationId,
@@ -126,7 +156,10 @@ export async function reserve(tx: Tx, r: ReserveInput) {
   if (prior) return { reservation: prior, duplicate: true };
   const w = await lockWallet(tx, r.organizationId);
   if (w.available < r.amountMinor) {
-    throw new DomainError('INSUFFICIENT_FUNDS', 'Saldo disponível insuficiente', 409, { available: w.available, required: r.amountMinor });
+    throw new DomainError('INSUFFICIENT_FUNDS', 'Saldo disponível insuficiente', 409, {
+      available: w.available,
+      required: r.amountMinor,
+    });
   }
   const reservation = await tx.reservation.create({
     data: {
@@ -163,14 +196,26 @@ async function lockReservation(tx: Tx, id: string) {
 }
 
 /** Consome parte da reserva para mídia/taxa/imposto (receita PM2.0 separada do gasto de mídia). */
-export async function consume(tx: Tx, p: { reservationId: string; mediaMinor: number; feeMinor: number; taxMinor: number; key: string; description: string; createdById?: string }) {
+export async function consume(
+  tx: Tx,
+  p: {
+    reservationId: string;
+    mediaMinor: number;
+    feeMinor: number;
+    taxMinor: number;
+    key: string;
+    description: string;
+    createdById?: string;
+  },
+) {
   const res = await lockReservation(tx, p.reservationId);
   const total = p.mediaMinor + p.feeMinor + p.taxMinor;
   if (total <= 0) return { duplicate: true };
   const remaining = n(res.amountMinor) - n(res.consumedMinor) - n(res.releasedMinor);
   const dup = await tx.ledgerEntry.findUnique({ where: { idempotencyKey: p.key } });
   if (dup) return { duplicate: true };
-  if (total > remaining) throw new DomainError('RESERVATION_EXCEEDED', 'Consumo excede a reserva restante', 409);
+  if (total > remaining)
+    throw new DomainError('RESERVATION_EXCEEDED', 'Consumo excede a reserva restante', 409);
   await lockWallet(tx, res.organizationId);
   await postEntry(tx, {
     organizationId: res.organizationId,
@@ -190,14 +235,20 @@ export async function consume(tx: Tx, p: { reservationId: string; mediaMinor: nu
   const consumed = n(res.consumedMinor) + total;
   await tx.reservation.update({
     where: { id: res.id },
-    data: { consumedMinor: BigInt(consumed), status: consumed + n(res.releasedMinor) === n(res.amountMinor) ? 'CONSUMED' : 'ACTIVE' },
+    data: {
+      consumedMinor: BigInt(consumed),
+      status: consumed + n(res.releasedMinor) === n(res.amountMinor) ? 'CONSUMED' : 'ACTIVE',
+    },
   });
   await bumpWallet(tx, res.organizationId, 0, -total);
   return { duplicate: false };
 }
 
 /** Liberta o remanescente da reserva para o saldo disponível. */
-export async function releaseRemaining(tx: Tx, p: { reservationId: string; key: string; reason: string; createdById?: string }) {
+export async function releaseRemaining(
+  tx: Tx,
+  p: { reservationId: string; key: string; reason: string; createdById?: string },
+) {
   const res = await lockReservation(tx, p.reservationId);
   const remaining = n(res.amountMinor) - n(res.consumedMinor) - n(res.releasedMinor);
   if (remaining <= 0) return { released: 0 };
@@ -219,16 +270,30 @@ export async function releaseRemaining(tx: Tx, p: { reservationId: string; key: 
   });
   await tx.reservation.update({
     where: { id: res.id },
-    data: { releasedMinor: BigInt(n(res.releasedMinor) + remaining), status: n(res.consumedMinor) > 0 ? 'PARTIALLY_RELEASED' : 'RELEASED' },
+    data: {
+      releasedMinor: BigInt(n(res.releasedMinor) + remaining),
+      status: n(res.consumedMinor) > 0 ? 'PARTIALLY_RELEASED' : 'RELEASED',
+    },
   });
   await bumpWallet(tx, res.organizationId, remaining, -remaining);
   return { released: remaining };
 }
 
 /** Ajuste administrativo com motivo (nunca edição directa de saldo). Débitos não podem tornar o saldo negativo. */
-export async function adjust(tx: Tx, p: { organizationId: string; amountMinor: number; reason: string; key: string; createdById: string; approvedById?: string }) {
+export async function adjust(
+  tx: Tx,
+  p: {
+    organizationId: string;
+    amountMinor: number;
+    reason: string;
+    key: string;
+    createdById: string;
+    approvedById?: string;
+  },
+) {
   const w = await lockWallet(tx, p.organizationId);
-  if (p.amountMinor < 0 && w.available + p.amountMinor < 0) throw new DomainError('INSUFFICIENT_FUNDS', 'Ajuste deixaria saldo negativo', 409);
+  if (p.amountMinor < 0 && w.available + p.amountMinor < 0)
+    throw new DomainError('INSUFFICIENT_FUNDS', 'Ajuste deixaria saldo negativo', 409);
   const r = await postEntry(tx, {
     organizationId: p.organizationId,
     type: 'ADJUSTMENT',
@@ -247,7 +312,10 @@ export async function adjust(tx: Tx, p: { organizationId: string; amountMinor: n
 }
 
 /** Saldos derivados do ledger (fonte de verdade). */
-export async function ledgerBalances(db: PrismaClient | Tx, organizationId: string): Promise<{ available: number; reserved: number }> {
+export async function ledgerBalances(
+  db: PrismaClient | Tx,
+  organizationId: string,
+): Promise<{ available: number; reserved: number }> {
   const rows = await db.$queryRaw<{ code: string; s: bigint | null }[]>`
     SELECT a.code AS code, SUM(l.amount_minor) AS s FROM ledger_lines l JOIN ledger_accounts a ON a.id = l.account_id
     WHERE a.scope_key = ${organizationId} GROUP BY a.code`;
@@ -260,11 +328,18 @@ export async function reconcileWallet(db: PrismaClient, organizationId: string) 
   const w = await db.wallet.findUnique({ where: { organizationId } });
   const l = await ledgerBalances(db, organizationId);
   const cache = { available: n(w?.cachedAvailableMinor), reserved: n(w?.cachedReservedMinor) };
-  return { organizationId, ledger: l, cache, drift: cache.available !== l.available || cache.reserved !== l.reserved };
+  return {
+    organizationId,
+    ledger: l,
+    cache,
+    drift: cache.available !== l.available || cache.reserved !== l.reserved,
+  };
 }
 
 /** Verificação global: todos os lançamentos equilibrados. */
 export async function unbalancedEntries(db: PrismaClient): Promise<string[]> {
-  const rows = await db.$queryRaw<{ entry_id: string }[]>`SELECT entry_id FROM ledger_lines GROUP BY entry_id HAVING SUM(amount_minor) <> 0`;
+  const rows = await db.$queryRaw<
+    { entry_id: string }[]
+  >`SELECT entry_id FROM ledger_lines GROUP BY entry_id HAVING SUM(amount_minor) <> 0`;
   return rows.map((r) => r.entry_id);
 }

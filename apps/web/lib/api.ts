@@ -2,7 +2,12 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 
 export class ApiError extends Error {
-  constructor(public status: number, public code: string, message: string, public details?: any) {
+  constructor(
+    public status: number,
+    public code: string,
+    message: string,
+    public details?: any,
+  ) {
     super(message);
   }
 }
@@ -36,7 +41,10 @@ async function ensureCsrf(): Promise<string> {
   return csrfPromise;
 }
 
-export async function apiFetch<T = any>(path: string, init: RequestInit & { json?: unknown; noOrg?: boolean } = {}): Promise<T> {
+export async function apiFetch<T = any>(
+  path: string,
+  init: RequestInit & { json?: unknown; noOrg?: boolean } = {},
+): Promise<T> {
   const method = (init.method ?? 'GET').toUpperCase();
   const headers = new Headers(init.headers);
   if (init.json !== undefined) {
@@ -52,7 +60,12 @@ export async function apiFetch<T = any>(path: string, init: RequestInit & { json
   const body = ct.includes('application/json') ? await res.json().catch(() => ({})) : await res.text();
   if (!res.ok) {
     if (res.status === 403 && (body as any)?.code === 'CSRF') csrfToken = null;
-    throw new ApiError(res.status, (body as any)?.code ?? 'HTTP_' + res.status, (body as any)?.message ?? 'Ocorreu um erro. Tente novamente.', (body as any)?.details);
+    throw new ApiError(
+      res.status,
+      (body as any)?.code ?? 'HTTP_' + res.status,
+      (body as any)?.message ?? 'Ocorreu um erro. Tente novamente.',
+      (body as any)?.details,
+    );
   }
   return body as T;
 }
@@ -83,7 +96,12 @@ export function useApi<T = any>(path: string | null) {
         setError(null);
       }
     } catch (e) {
-      if (id === seq.current) setError(e instanceof ApiError ? e : new ApiError(0, 'NETWORK', 'Sem ligação ao servidor. Verifique a internet.'));
+      if (id === seq.current)
+        setError(
+          e instanceof ApiError
+            ? e
+            : new ApiError(0, 'NETWORK', 'Sem ligação ao servidor. Verifique a internet.'),
+        );
     } finally {
       if (id === seq.current) setLoading(false);
     }

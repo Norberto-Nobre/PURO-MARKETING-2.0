@@ -32,8 +32,19 @@ function Inner() {
   return (
     <form onSubmit={submit} className="space-y-4">
       {msg && <Alert tone={msg.tone}>{msg.text}</Alert>}
-      <Field label={token ? 'Nova palavra-passe' : 'E-mail da conta'} htmlFor="v" hint={token ? 'Mínimo 10 caracteres, com letras e números.' : undefined}>
-        <Input id="v" type={token ? 'password' : 'email'} value={value} onChange={(e) => setValue(e.target.value)} required autoComplete={token ? 'new-password' : 'email'} />
+      <Field
+        label={token ? 'Nova palavra-passe' : 'E-mail da conta'}
+        htmlFor="v"
+        hint={token ? 'Mínimo 10 caracteres, com letras e números.' : undefined}
+      >
+        <Input
+          id="v"
+          type={token ? 'password' : 'email'}
+          value={value}
+          onChange={(e) => setValue(e.target.value)}
+          required
+          autoComplete={token ? 'new-password' : 'email'}
+        />
       </Field>
       <Button type="submit" className="w-full" loading={busy}>
         {token ? 'Guardar nova palavra-passe' : 'Enviar instruções'}
@@ -44,7 +55,14 @@ function Inner() {
 
 export default function Recuperar() {
   return (
-    <AuthCard title="Recuperar acesso" footer={<Link href="/entrar" className="text-brand-600 hover:underline">Voltar a entrar</Link>}>
+    <AuthCard
+      title="Recuperar acesso"
+      footer={
+        <Link href="/entrar" className="text-brand-600 hover:underline">
+          Voltar a entrar
+        </Link>
+      }
+    >
       <Suspense>
         <Inner />
       </Suspense>

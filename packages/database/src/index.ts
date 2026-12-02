@@ -27,7 +27,11 @@ export function isUniqueViolation(e: unknown): boolean {
 /** Protecção: nunca executar operações destrutivas de teste contra uma BD que não seja de teste. */
 export function assertTestDatabase(url = process.env.DATABASE_URL ?? ''): void {
   const db = url.split('/').pop()?.split('?')[0] ?? '';
-  if (!/_test$|_test_\w+$/.test(db) || process.env.APP_ENV === 'production' || process.env.NODE_ENV === 'production') {
+  if (
+    !/_test$|_test_\w+$/.test(db) ||
+    process.env.APP_ENV === 'production' ||
+    process.env.NODE_ENV === 'production'
+  ) {
     throw new Error(`Recusado: operação de teste numa BD que não termina em _test (${db || 'desconhecida'})`);
   }
 }

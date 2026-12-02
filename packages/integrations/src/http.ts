@@ -1,13 +1,19 @@
 /** Utilitários HTTP: timeout, retry com backoff exponencial + jitter e classificação de erros. */
 
-export type ErrorKind = 'RETRYABLE' | 'RATE_LIMIT' | 'AUTH' | 'PERMISSION' | 'VALIDATION' | 'PERMANENT' | 'TIMEOUT_UNKNOWN';
+export type ErrorKind =
+  'RETRYABLE' | 'RATE_LIMIT' | 'AUTH' | 'PERMISSION' | 'VALIDATION' | 'PERMANENT' | 'TIMEOUT_UNKNOWN';
 
 export class IntegrationError extends Error {
   constructor(
     message: string,
     public readonly kind: ErrorKind,
     public readonly provider: string,
-    public readonly details: { status?: number; code?: string | number; subcode?: string | number; traceId?: string } = {},
+    public readonly details: {
+      status?: number;
+      code?: string | number;
+      subcode?: string | number;
+      traceId?: string;
+    } = {},
   ) {
     super(message);
     this.name = 'IntegrationError';
@@ -19,7 +25,12 @@ export class IntegrationError extends Error {
 
 export type FetchLike = (input: string, init?: RequestInit) => Promise<Response>;
 
-export async function fetchWithTimeout(fetchImpl: FetchLike, url: string, init: RequestInit, timeoutMs: number): Promise<Response> {
+export async function fetchWithTimeout(
+  fetchImpl: FetchLike,
+  url: string,
+  init: RequestInit,
+  timeoutMs: number,
+): Promise<Response> {
   const ctrl = new AbortController();
   const t = setTimeout(() => ctrl.abort(), timeoutMs);
   try {

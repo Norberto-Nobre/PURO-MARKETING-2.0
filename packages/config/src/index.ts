@@ -12,7 +12,9 @@ const bool = (def: boolean) =>
   z
     .string()
     .optional()
-    .transform((v) => (v === undefined || v === '' ? def : ['1', 'true', 'yes', 'on'].includes(v.toLowerCase())));
+    .transform((v) =>
+      v === undefined || v === '' ? def : ['1', 'true', 'yes', 'on'].includes(v.toLowerCase()),
+    );
 
 const optStr = z
   .string()
@@ -151,7 +153,8 @@ export function loadConfig(source: Record<string, string | undefined> = process.
     if (!env.REDIS_URL) problems.push('REDIS_URL é obrigatório em produção');
     if (!env.APP_URL) problems.push('APP_URL é obrigatório em produção');
     if (!env.FRONTEND_URL) problems.push('FRONTEND_URL é obrigatório em produção');
-    if (isWeakSecret(env.AUTH_SECRET)) problems.push('AUTH_SECRET ausente ou fraco (mínimo 32 caracteres aleatórios)');
+    if (isWeakSecret(env.AUTH_SECRET))
+      problems.push('AUTH_SECRET ausente ou fraco (mínimo 32 caracteres aleatórios)');
     if (!env.TOKEN_ENCRYPTION_KEY || Buffer.from(env.TOKEN_ENCRYPTION_KEY, 'base64').length !== 32)
       problems.push('TOKEN_ENCRYPTION_KEY deve ser 32 bytes em base64');
     if (env.STORAGE_DRIVER === 'local' && !env.STORAGE_LOCAL_PATH)
@@ -164,7 +167,8 @@ export function loadConfig(source: Record<string, string | undefined> = process.
 
   const apMissing = appypayMissing(env);
   if (env.REAL_PAYMENTS_ENABLED) {
-    if (paymentProvider !== 'appypay') problems.push('REAL_PAYMENTS_ENABLED=true exige PAYMENT_PROVIDER_MODE=appypay');
+    if (paymentProvider !== 'appypay')
+      problems.push('REAL_PAYMENTS_ENABLED=true exige PAYMENT_PROVIDER_MODE=appypay');
     if (apMissing.length) problems.push(`REAL_PAYMENTS_ENABLED=true mas falta: ${apMissing.join(', ')}`);
     if (env.APPYPAY_ENV !== 'production')
       problems.push('REAL_PAYMENTS_ENABLED=true exige APPYPAY_ENV=production explícito');
@@ -202,7 +206,8 @@ export function loadConfig(source: Record<string, string | undefined> = process.
       configured: apMissing.length === 0,
       missing: apMissing,
       baseUrl: env.APPYPAY_ENV === 'production' ? env.APPYPAY_BASE_URL : env.APPYPAY_SANDBOX_BASE_URL,
-      resource: env.APPYPAY_ENV === 'production' ? env.APPYPAY_RESOURCE_PRODUCTION : env.APPYPAY_RESOURCE_SANDBOX,
+      resource:
+        env.APPYPAY_ENV === 'production' ? env.APPYPAY_RESOURCE_PRODUCTION : env.APPYPAY_RESOURCE_SANDBOX,
     },
     meta: {
       oauthConfigured: ['FB_APP_ID', 'FB_APP_SECRET', 'FB_REDIRECT_URI', 'FB_CONFIG_ID'].every(

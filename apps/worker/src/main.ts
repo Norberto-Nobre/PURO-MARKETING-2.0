@@ -3,7 +3,16 @@ import IORedis from 'ioredis';
 import { hostname } from 'os';
 import { loadConfig } from '@pm2/config';
 import { PrismaClient } from '@pm2/database';
-import { buildAdapterFactory, buildPaymentProvider, buildStorage, pollPendingPayments, processPublicationJob, syncCampaign, reconcileWallet, notify } from '@pm2/domain';
+import {
+  buildAdapterFactory,
+  buildPaymentProvider,
+  buildStorage,
+  pollPendingPayments,
+  processPublicationJob,
+  syncCampaign,
+  reconcileWallet,
+  notify,
+} from '@pm2/domain';
 import { relayOutbox } from './outbox';
 
 /**
@@ -23,15 +32,29 @@ async function main() {
   const deps = { db, config: cfg, adapters: buildAdapterFactory(cfg), storage: buildStorage(cfg), workerId };
   const payments = buildPaymentProvider(cfg, db);
   const prefix = `pm2:${cfg.APP_ENV}`;
-  const defaults: JobsOptions = { attempts: 5, backoff: { type: 'exponential', delay: 15_000 }, removeOnComplete: 1000, removeOnFail: 5000 };
+  const defaults: JobsOptions = {
+    attempts: 5,
+    backoff: { type: 'exponential', delay: 15_000 },
+    removeOnComplete: 1000,
+    removeOnFail: 5000,
+  };
   const queues = {
     publication: new Queue('publication', { connection, prefix, defaultJobOptions: defaults }),
     sync: new Queue('sync', { connection, prefix, defaultJobOptions: defaults }),
     payments: new Queue('payments', { connection, prefix, defaultJobOptions: { ...defaults, attempts: 1 } }),
-    maintenance: new Queue('maintenance', { connection, prefix, defaultJobOptions: { ...defaults, attempts: 1 } }),
+    maintenance: new Queue('maintenance', {
+      connection,
+      prefix,
+      defaultJobOptions: { ...defaults, attempts: 1 },
+    }),
   };
 
-  const dispatch = async (topic: string, payload: Record<string, unknown>, dedupeKey: string, delay: number) => {
+  const dispatch = async (
+    topic: string,
+    payload: Record<string, unknown>,
+    dedupeKey: string,
+    delay: number,
+  ) => {
     const jobId = dedupeKey.replace(/:/g, '_');
     if (topic === 'publication.requested') await queues.publication.add('publish', payload, { jobId, delay });
     else if (topic === 'campaign.sync') await queues.sync.add('sync', payload, { jobId, delay });
@@ -55,8 +78,16 @@ async function main() {
     'sync',
     async (job) => {
       if (job.name === 'sync-all') {
-        const list = await db.campaign.findMany({ where: { status: { in: ['EM_ANALISE_EXTERNA', 'AGENDADA', 'ACTIVA', 'PAUSADA'] } }, select: { id: true } });
-        for (const c of list) await queues.sync.add('sync', { campaignId: c.id }, { jobId: `sync_${c.id}_${Math.floor(Date.now() / 600_000)}` });
+        const list = await db.campaign.findMany({
+          where: { status: { in: ['EM_ANALISE_EXTERNA', 'AGENDADA', 'ACTIVA', 'PAUSADA'] } },
+          select: { id: true },
+        });
+        for (const c of list)
+          await queues.sync.add(
+            'sync',
+            { campaignId: c.id },
+            { jobId: `sync_${c.id}_${Math.floor(Date.now() / 600_000)}` },
+          );
         return { queued: list.length };
       }
       const r = await syncCampaign(deps, String(job.data.campaignId));
@@ -85,16 +116,39 @@ async function main() {
           const r = await reconcileWallet(db, w.organizationId);
           if (r.drift) {
             drift++;
-            await db.$transaction((tx) => notify(tx, { audience: 'ADMIN', type: 'admin.wallet.drift', title: 'Divergência de saldo', body: `Organização ${w.organizationId}: cache difere do ledger`, link: '/admin/financeiro' }));
+            await db.$transaction((tx) =>
+              notify(tx, {
+                audience: 'ADMIN',
+                type: 'admin.wallet.drift',
+                title: 'Divergência de saldo',
+                body: `Organização ${w.organizationId}: cache difere do ledger`,
+                link: '/admin/financeiro',
+              }),
+            );
           }
         }
         return { checked: wallets.length, drift };
       }
       if (job.name === 'publication-recover') {
         // Recupera jobs persistidos cujo evento se perdeu (ex.: Redis reiniciado) ou ficaram presos em RUNNING.
-        const stuck = await db.publicationJob.updateMany({ where: { status: 'RUNNING', lockedAt: { lt: new Date(Date.now() - 15 * 60_000) } }, data: { status: 'FAILED_RETRYABLE', lockedBy: null, lastError: 'Recuperado após bloqueio expirado' } });
-        const due = await db.publicationJob.findMany({ where: { status: { in: ['PENDING', 'FAILED_RETRYABLE'] }, nextRunAt: { lte: new Date() } }, take: 20 });
-        for (const j of due) await queues.publication.add('publish', { jobId: j.id }, { jobId: `recover_${j.id}_${j.attempts}` });
+        const stuck = await db.publicationJob.updateMany({
+          where: { status: 'RUNNING', lockedAt: { lt: new Date(Date.now() - 15 * 60_000) } },
+          data: {
+            status: 'FAILED_RETRYABLE',
+            lockedBy: null,
+            lastError: 'Recuperado após bloqueio expirado',
+          },
+        });
+        const due = await db.publicationJob.findMany({
+          where: { status: { in: ['PENDING', 'FAILED_RETRYABLE'] }, nextRunAt: { lte: new Date() } },
+          take: 20,
+        });
+        for (const j of due)
+          await queues.publication.add(
+            'publish',
+            { jobId: j.id },
+            { jobId: `recover_${j.id}_${j.attempts}` },
+          );
         return { stuck: stuck.count, requeued: due.length };
       }
       return null;
@@ -104,12 +158,22 @@ async function main() {
 
   // Agendamentos repetitivos (idempotentes por chave).
   await queues.maintenance.upsertJobScheduler('outbox', { every: 5_000 }, { name: 'outbox' });
-  await queues.maintenance.upsertJobScheduler('publication-recover', { every: 60_000 }, { name: 'publication-recover' });
-  await queues.maintenance.upsertJobScheduler('wallet-reconcile', { every: 6 * 3600_000 }, { name: 'wallet-reconcile' });
+  await queues.maintenance.upsertJobScheduler(
+    'publication-recover',
+    { every: 60_000 },
+    { name: 'publication-recover' },
+  );
+  await queues.maintenance.upsertJobScheduler(
+    'wallet-reconcile',
+    { every: 6 * 3600_000 },
+    { name: 'wallet-reconcile' },
+  );
   await queues.payments.upsertJobScheduler('payments-poll', { every: 30_000 }, { name: 'poll' });
   await queues.sync.upsertJobScheduler('sync-all', { every: 15 * 60_000 }, { name: 'sync-all' });
 
-  log(`iniciado (APP_ENV=${cfg.APP_ENV}, pagamentos=${cfg.paymentProvider}, meta=${cfg.metaProvider}, publicação=${cfg.AD_PUBLICATION_ENABLED}/${cfg.META_PUBLICATION_ENABLED})`);
+  log(
+    `iniciado (APP_ENV=${cfg.APP_ENV}, pagamentos=${cfg.paymentProvider}, meta=${cfg.metaProvider}, publicação=${cfg.AD_PUBLICATION_ENABLED}/${cfg.META_PUBLICATION_ENABLED})`,
+  );
   const shutdown = async () => {
     log('a terminar…');
     await Promise.all(Object.values(queues).map((q) => q.close()));

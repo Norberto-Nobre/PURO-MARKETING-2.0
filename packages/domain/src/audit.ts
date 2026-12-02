@@ -30,7 +30,15 @@ export async function audit(tx: Tx, a: AuditInput): Promise<void> {
 
 export async function notify(
   tx: Tx,
-  n: { organizationId?: string | null; userId?: string | null; audience?: 'CLIENT' | 'ADMIN'; type: string; title: string; body: string; link?: string },
+  n: {
+    organizationId?: string | null;
+    userId?: string | null;
+    audience?: 'CLIENT' | 'ADMIN';
+    type: string;
+    title: string;
+    body: string;
+    link?: string;
+  },
 ): Promise<void> {
   await tx.notification.create({
     data: {
@@ -46,8 +54,16 @@ export async function notify(
   });
 }
 
-export async function enqueueOutbox(tx: Tx, topic: string, dedupeKey: string, payload: Record<string, unknown>, availableAt?: Date): Promise<void> {
+export async function enqueueOutbox(
+  tx: Tx,
+  topic: string,
+  dedupeKey: string,
+  payload: Record<string, unknown>,
+  availableAt?: Date,
+): Promise<void> {
   const exists = await tx.outboxEvent.findUnique({ where: { dedupeKey } });
   if (exists) return;
-  await tx.outboxEvent.create({ data: { topic, dedupeKey, payload: payload as any, availableAt: availableAt ?? new Date() } });
+  await tx.outboxEvent.create({
+    data: { topic, dedupeKey, payload: payload as any, availableAt: availableAt ?? new Date() },
+  });
 }

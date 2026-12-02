@@ -40,7 +40,15 @@ export const CampaignStatusLabels: Record<CampaignStatus, string> = {
   EM_RECONCILIACAO: 'Em reconciliação',
 };
 
-export const Objectives = ['MESSAGES', 'SALES', 'AWARENESS', 'TRAFFIC', 'LEADS', 'VIDEO_VIEWS', 'APP_PROMOTION'] as const;
+export const Objectives = [
+  'MESSAGES',
+  'SALES',
+  'AWARENESS',
+  'TRAFFIC',
+  'LEADS',
+  'VIDEO_VIEWS',
+  'APP_PROMOTION',
+] as const;
 export type Objective = (typeof Objectives)[number];
 export const ObjectiveLabels: Record<Objective, string> = {
   MESSAGES: 'Receber mensagens',
@@ -52,7 +60,15 @@ export const ObjectiveLabels: Record<Objective, string> = {
   APP_PROMOTION: 'Promover aplicação',
 };
 
-export const Destinations = ['WHATSAPP', 'WEBSITE', 'LEAD_FORM', 'MESSENGER', 'INSTAGRAM_DIRECT', 'NONE', 'APP_STORE'] as const;
+export const Destinations = [
+  'WHATSAPP',
+  'WEBSITE',
+  'LEAD_FORM',
+  'MESSENGER',
+  'INSTAGRAM_DIRECT',
+  'NONE',
+  'APP_STORE',
+] as const;
 export type Destination = (typeof Destinations)[number];
 
 export const CreativeSources = ['NEW', 'EXISTING_POST'] as const;
@@ -77,7 +93,16 @@ export const ApprovalDelayPolicies = ['KEEP_DURATION_WITH_CONFIRMATION', 'REQUES
 export const PaymentMethods = ['GPO', 'REF', 'UMM'] as const;
 export type PaymentMethod = (typeof PaymentMethods)[number];
 
-export const PaymentStatuses = ['CREATED', 'PENDING', 'SUCCEEDED', 'FAILED', 'EXPIRED', 'CANCELLED', 'UNKNOWN', 'MISMATCH'] as const;
+export const PaymentStatuses = [
+  'CREATED',
+  'PENDING',
+  'SUCCEEDED',
+  'FAILED',
+  'EXPIRED',
+  'CANCELLED',
+  'UNKNOWN',
+  'MISMATCH',
+] as const;
 export type PaymentStatus = (typeof PaymentStatuses)[number];
 
 export const PaymentPurposes = ['TOPUP', 'CAMPAIGN'] as const;
@@ -85,7 +110,14 @@ export const PaymentPurposes = ['TOPUP', 'CAMPAIGN'] as const;
 export const OrgRoles = ['OWNER', 'ADMIN', 'COLLABORATOR'] as const;
 export type OrgRole = (typeof OrgRoles)[number];
 
-export const InternalRoles = ['SUPER_ADMIN', 'TRAFFIC_MANAGER', 'FINANCE', 'DESIGNER', 'SUPPORT', 'EXECUTIVE'] as const;
+export const InternalRoles = [
+  'SUPER_ADMIN',
+  'TRAFFIC_MANAGER',
+  'FINANCE',
+  'DESIGNER',
+  'SUPPORT',
+  'EXECUTIVE',
+] as const;
 export type InternalRole = (typeof InternalRoles)[number];
 
 export const InternalRoleLabels: Record<InternalRole, string> = {
@@ -157,11 +189,33 @@ export const RolePermissions: Record<InternalRole, Permission[]> = {
     'audit.read',
   ],
   DESIGNER: ['admin.dashboard.read', 'campaign.review.read', 'creatives.manage', 'organizations.read'],
-  SUPPORT: ['admin.dashboard.read', 'campaign.review.read', 'organizations.read', 'support.manage', 'users.read'],
-  EXECUTIVE: ['admin.dashboard.read', 'campaign.review.read', 'finance.read', 'accounts.read', 'organizations.read', 'audit.read'],
+  SUPPORT: [
+    'admin.dashboard.read',
+    'campaign.review.read',
+    'organizations.read',
+    'support.manage',
+    'users.read',
+  ],
+  EXECUTIVE: [
+    'admin.dashboard.read',
+    'campaign.review.read',
+    'finance.read',
+    'accounts.read',
+    'organizations.read',
+    'audit.read',
+  ],
 };
 
-export const RegulatedCategories = ['NONE', 'HOUSING', 'EMPLOYMENT', 'CREDIT', 'HEALTH', 'POLITICAL', 'ALCOHOL', 'FINANCIAL_PRODUCTS'] as const;
+export const RegulatedCategories = [
+  'NONE',
+  'HOUSING',
+  'EMPLOYMENT',
+  'CREDIT',
+  'HEALTH',
+  'POLITICAL',
+  'ALCOHOL',
+  'FINANCIAL_PRODUCTS',
+] as const;
 export type RegulatedCategory = (typeof RegulatedCategories)[number];
 
 export const IntegrationStatuses = [
@@ -174,6 +228,25 @@ export const IntegrationStatuses = [
 export type IntegrationStatus = (typeof IntegrationStatuses)[number];
 
 export const Provinces = [
-  'Bengo', 'Benguela', 'Bié', 'Cabinda', 'Cuando', 'Cubango', 'Cuanza Norte', 'Cuanza Sul', 'Cunene', 'Huambo',
-  'Huíla', 'Icolo e Bengo', 'Luanda', 'Lunda Norte', 'Lunda Sul', 'Malanje', 'Moxico', 'Moxico Leste', 'Namibe', 'Uíge', 'Zaire',
+  'Bengo',
+  'Benguela',
+  'Bié',
+  'Cabinda',
+  'Cuando',
+  'Cubango',
+  'Cuanza Norte',
+  'Cuanza Sul',
+  'Cunene',
+  'Huambo',
+  'Huíla',
+  'Icolo e Bengo',
+  'Luanda',
+  'Lunda Norte',
+  'Lunda Sul',
+  'Malanje',
+  'Moxico',
+  'Moxico Leste',
+  'Namibe',
+  'Uíge',
+  'Zaire',
 ] as const;

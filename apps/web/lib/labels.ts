@@ -52,7 +52,10 @@ export const DESTINATION_LABEL: Record<string, string> = {
   NONE: 'Sem destino (notoriedade)',
   APP_STORE: 'Loja de aplicações',
 };
-export const INTEGRATION_LABEL: Record<string, { label: string; tone: 'green' | 'blue' | 'amber' | 'red' | 'gray' }> = {
+export const INTEGRATION_LABEL: Record<
+  string,
+  { label: string; tone: 'green' | 'blue' | 'amber' | 'red' | 'gray' }
+> = {
   IMPLEMENTADA_E_TESTADA_EM_SANDBOX: { label: 'Testada em sandbox', tone: 'green' },
   TESTADA_EM_MOCK: { label: 'Testada em mock (demonstração)', tone: 'blue' },
   CONFIGURADA_MAS_NAO_VERIFICADA: { label: 'Configurada, não verificada', tone: 'amber' },

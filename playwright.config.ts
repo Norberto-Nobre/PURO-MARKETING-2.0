@@ -40,8 +40,20 @@ export default defineConfig({
     { name: 'desktop', use: { ...devices['Desktop Chrome'], viewport: { width: 1440, height: 900 } } },
   ],
   webServer: [
-    { command: 'node apps/api/dist/main.js', url: 'http://127.0.0.1:4000/api/health', env, reuseExistingServer: false, timeout: 60_000 },
+    {
+      command: 'node apps/api/dist/main.js',
+      url: 'http://127.0.0.1:4000/api/health',
+      env,
+      reuseExistingServer: false,
+      timeout: 60_000,
+    },
     { command: 'node apps/worker/dist/main.js', env, reuseExistingServer: false, timeout: 10_000 },
-    { command: 'npm run start -w apps/web', url: 'http://localhost:3000', env: { ...env, NODE_ENV: 'production' }, reuseExistingServer: false, timeout: 60_000 },
+    {
+      command: 'npm run start -w apps/web',
+      url: 'http://localhost:3000',
+      env: { ...env, NODE_ENV: 'production' },
+      reuseExistingServer: false,
+      timeout: 60_000,
+    },
   ],
 });
