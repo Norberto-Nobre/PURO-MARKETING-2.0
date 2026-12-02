@@ -13,6 +13,10 @@ clpctl --version; ls /home   # sites/utilizadores existentes no CloudPanel
 
 Confirme que o motor é **MySQL 8** (não MariaDB) e que as portas 3000/4000 estão livres (senão escolha outras e ajuste `API_PORT`/`WEB_PORT`, NGINX e `ecosystem.config.cjs`). Não reinstale o CloudPanel nem altere sites existentes.
 
+### Versão do MySQL (actualizado na auditoria de 2026-12-02)
+
+O **MySQL 8.0 atingiu o fim de vida em abril de 2026**. Recomenda-se **MySQL 8.4 LTS** no VPS (o CloudPanel suporta escolher a versão na instalação; não migrar um servidor com outros sites sem plano). A aplicação é testada no CI em **8.0 e 8.4** e não usa nada específico de nenhuma das duas. **Não usar MariaDB:** os testes não a cobrem.
+
 ## 1. Site no CloudPanel e DNS
 
 1. DNS: registos **A** (e **AAAA** se tiver IPv6) de `DOMINIO` para o IP do VPS.
@@ -106,6 +110,19 @@ location / {
 }
 ```
 
+Acrescentar também, antes de `location /api/`, a rota do webhook sem registo de _query string_, para que o token opcional `APPYPAY_WEBHOOK_SECRET` não fique nos logs:
+
+```nginx
+location = /api/webhooks/appypay {
+  access_log off;
+  proxy_pass http://127.0.0.1:4000;
+  proxy_set_header Host $host;
+  proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+  proxy_set_header X-Forwarded-Proto $scheme;
+  proxy_request_buffering off;
+}
+```
+
 Validar: `sudo nginx -t && sudo systemctl reload nginx`; depois:
 
 ```bash
@@ -128,7 +145,7 @@ curl -fsS -X POST https://DOMINIO/api/webhooks/appypay -H 'content-type: applica
 
 ## 7. Recursos do KVM 2, logs e monitorização
 
-- PM2: `api` 600 MB, `worker` 500 MB (1 instância, publicação serializada), `web` 700 MB (`max_memory_restart`). Worker de IA pesado **não** corre localmente.
+- PM2 em **modo fork** (um processo por aplicação): `api` 600 MB, `worker` 500 MB (1 instância, publicação serializada), `web` 700 MB (`max_memory_restart`). Worker de IA pesado **não** corre localmente.
 - Logs: `pm2 install pm2-logrotate && pm2 set pm2-logrotate:max_size 20M && pm2 set pm2-logrotate:retain 14`.
 - Media: `STORAGE_LOCAL_PATH` com `chmod 750`, fora de `htdocs`; limite de upload 100 MB (NGINX 110 MB).
 - Monitorização: `pm2 monit`; _uptime check_ externo a `https://DOMINIO/api/ready` (503 se MySQL/Redis/migrations falharem); alertas da equipa em Admin → Filas e intervenções (jobs em intervenção, pagamentos divergentes, deriva de saldo); vigiar disco (`df -h`) e memória (`free -h`) — alerta a 80 %.

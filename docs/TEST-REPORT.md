@@ -1,5 +1,37 @@
 # Relatório de testes — PM2.0
 
+## Execução da auditoria (2026-12-02) — estado actual
+
+| Etapa                                                                | Resultado                                                                 |
+| -------------------------------------------------------------------- | ------------------------------------------------------------------------- |
+| `npm audit`                                                          | ✅ **0 vulnerabilidades** (eram 10: 2 críticas, 6 altas)                  |
+| Lint, formato, typecheck, build (pacotes, API, worker, web)          | ✅                                                                        |
+| Unitários (Vitest 4)                                                 | ✅ **91/91**                                                              |
+| Integração em MySQL real (`pm2_test`)                                | ✅ **48/48**                                                              |
+| E2E Playwright na stack completa (`flow.spec` 7 + `personas.spec` 7) | ✅ **14/14**, em 2 execuções consecutivas                                 |
+| CI GitHub Actions                                                    | matriz **MySQL 8.0 e 8.4** (ver resultado no fim deste documento)         |
+| Ensaio PM2 em `NODE_ENV=production`                                  | ✅ 3 processos `online` (fork), `/api/ready` → `ready`, `/api/docs` → 404 |
+| Backup e restauro em BD isolada                                      | ✅ (secção histórica abaixo)                                              |
+
+Novos testes desta auditoria:
+
+- **AppyPay:** payloads dos exemplos oficiais (GPO, REF, códigos 100/101), timeout/5xx/409 sem nova cobrança, consulta só por id, webhook forjado com id alheio recusado, REF persistida.
+- **Meta:**
+  - click-to-WhatsApp conforme o guia;
+  - `CREDIT` + `special_ad_category_country`;
+  - vídeo com `image_url`;
+  - moeda AOA recusada;
+  - _offsets_ USD/JPY e paginação de Insights.
+- **Segurança:** rotação real de chaves, formato antigo legível, anti-replay TOTP, MFA da administração expira às 12 h, organização suspensa só em leitura.
+- **Notificações por e-mail:** desligadas por defeito; quando ligadas, envio único e registo de falhas.
+- **Auditoria funcional por perfil (E2E):** cliente novo, com saldo, sem saldo, gestor de tráfego, financeiro, super administrador e utilizador sem permissões.
+
+Defeitos encontrados e corrigidos: ver [AUDIT-REPORT.md](AUDIT-REPORT.md) (39 achados; 33 corrigidos).
+
+---
+
+## Histórico — execução inicial (antes da auditoria)
+
 Execução: 2026-12-02, ambiente de desenvolvimento (contentor Ubuntu 24.04, Node 22.23.5, MySQL 8.0.46, Redis 7). Sem segredos reais; pagamentos **FAKE**, Meta **MOCK**. Nenhum pagamento, anúncio ou mensagem real.
 
 ## Resumo
