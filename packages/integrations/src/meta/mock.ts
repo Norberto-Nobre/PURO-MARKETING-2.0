@@ -30,6 +30,12 @@ export class MockMetaAdapter implements AdPlatformAdapter {
   /** Simula objectos criados no "lado remoto" (para testar reconciliação após timeout). */
   public remote = new Map<string, string>();
   public status: ExternalStatus['normalized'] = 'IN_REVIEW';
+  /** false = nunca houve veiculação (ex.: rejeitado em análise): sem métricas. */
+  public delivered = true;
+  /** Último dia (AAAA-MM-DD) com veiculação simulada (ex.: data do cancelamento). */
+  public deliveryUntil: string | null = null;
+  /** Simula falha da leitura de métricas (ex.: API indisponível). */
+  public failInsights = false;
 
   constructor(public failure: MockFailurePlan = {}) {}
 
@@ -110,8 +116,10 @@ export class MockMetaAdapter implements AdPlatformAdapter {
     return { normalized: this.status, effectiveStatus: `MOCK_${this.status}` };
   }
   async fetchInsights(objects: ExternalObjectRecord[], since: string, until: string): Promise<InsightRow[]> {
+    if (this.failInsights) throw new IntegrationError('Mock: insights indisponíveis', 'RETRYABLE', 'META');
     const camp = objects.find((o) => o.objectType === 'CAMPAIGN');
-    if (!camp) return [];
+    if (!camp || !this.delivered) return [];
+    if (this.deliveryUntil && this.deliveryUntil < until) until = this.deliveryUntil;
     const rows: InsightRow[] = [];
     for (
       let d = new Date(since + 'T00:00:00Z');

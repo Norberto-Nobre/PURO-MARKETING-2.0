@@ -10,6 +10,7 @@ import {
   pollPendingPayments,
   processPublicationJob,
   syncCampaign,
+  settleDue,
   reconcileWallet,
   notify,
 } from '@pm2/domain';
@@ -22,7 +23,7 @@ import nodemailer from 'nodemailer';
  *  - publication: publicação segura (gate → PAUSED → revalidação → activação condicionada)
  *  - sync: estado externo, métricas e guarda de orçamento
  *  - payments: polling/reconciliação de cobranças pendentes
- *  - maintenance: outbox relay, reconciliação de carteiras
+ *  - maintenance: outbox relay, reconciliação de carteiras, liquidação final de campanhas (devoluções)
  * Redis NÃO é fonte de verdade: o estado vive no MySQL (publication_jobs, outbox_events, ledger).
  */
 async function main() {
@@ -173,6 +174,13 @@ async function main() {
             );
           return { stuck: stuck.count, requeued: due.length };
         }
+        if (job.name === 'settlement') {
+          // Liquidações cujo prazo de reporte passou: leitura final do gasto externo e devolução pelo ledger.
+          const r = await settleDue(deps, 50);
+          for (const x of r)
+            if (x.status !== 'SETTLED') log(`liquidação ${x.id}: ${x.status} ${x.reason ?? ''}`);
+          return { processed: r.length, settled: r.filter((x) => x.status === 'SETTLED').length };
+        }
         if (job.name === 'notification-email')
           return deliverNotificationEmails(db, {
             enabled: cfg.EMAIL_DELIVERY_ENABLED,
@@ -202,6 +210,7 @@ async function main() {
     { every: 60_000 },
     { name: 'notification-email' },
   );
+  await queues.maintenance.upsertJobScheduler('settlement', { every: 15 * 60_000 }, { name: 'settlement' });
   await queues.payments.upsertJobScheduler('payments-poll', { every: 30_000 }, { name: 'poll' });
   await queues.sync.upsertJobScheduler('sync-all', { every: 15 * 60_000 }, { name: 'sync-all' });
 

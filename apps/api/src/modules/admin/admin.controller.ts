@@ -13,6 +13,9 @@ import {
   feeRuleSchema,
   fxQuoteSchema,
   killSwitchSchema,
+  DEFAULT_REFUND_POLICY,
+  SettlementCaseLabels,
+  refundPolicyUpdateSchema,
 } from '@pm2/contracts';
 import { n } from '@pm2/database';
 import {
@@ -25,7 +28,8 @@ import {
   buildAudiencePayload,
   cancelCampaign,
   enqueueOutbox,
-  finalizeCampaign,
+  reconcileCampaign,
+  getRefundPolicy,
   getKillSwitch,
   materialDiff,
   pauseAllRunning,
@@ -259,9 +263,13 @@ export class AdminController {
             amountMinor: n(reservation.amountMinor),
             consumedMinor: n(reservation.consumedMinor),
             releasedMinor: n(reservation.releasedMinor),
+            refundedMinor: n(reservation.refundedMinor),
             status: reservation.status,
           }
         : null,
+      settlements: (await this.db.campaignSettlement.findMany({ where: { campaignId: id } })).map(
+        serializeSettlement,
+      ),
       payment: intent
         ? {
             id: intent.id,
@@ -392,14 +400,23 @@ export class AdminController {
   @RequirePermissions('campaign.cancel')
   @HttpCode(200)
   @Post('campaigns/:id/cancel')
-  async cancel(@CurrentUser() u: AuthUser, @Param('id') id: string, @Body() b: { reason?: string }) {
-    await cancelCampaign(this.db, {
-      campaignId: id,
-      actor: 'ADMIN',
-      userId: u.id,
-      reason: String(b?.reason ?? 'Cancelada pela administração').slice(0, 500),
-    });
-    return { ok: true };
+  async cancel(
+    @CurrentUser() u: AuthUser,
+    @Param('id') id: string,
+    @Body() b: { reason?: string; technicalFailure?: boolean },
+  ) {
+    const r = await cancelCampaign(
+      this.db,
+      {
+        campaignId: id,
+        actor: 'ADMIN',
+        userId: u.id,
+        reason: String(b?.reason ?? 'Cancelada pela administração').slice(0, 500),
+        technicalFailure: b?.technicalFailure === true,
+      },
+      this.adapters,
+    );
+    return { ok: true, ...r };
   }
 
   /** Reprocessar publicação após correcção: reabre o MESMO job (idempotente, reconcilia objectos existentes). */
@@ -450,14 +467,8 @@ export class AdminController {
   @HttpCode(200)
   @Post('campaigns/:id/reconcile')
   async reconcile(@CurrentUser() u: AuthUser, @Param('id') id: string) {
-    const c = await this.db.campaign.findUniqueOrThrow({ where: { id } });
-    if (!['CONCLUIDA', 'CANCELADA', 'REJEITADA_EXTERNA', 'PAUSADA', 'EM_RECONCILIACAO'].includes(c.status))
-      throw new DomainError(
-        'INVALID_STATE',
-        'Reconciliação final apenas para campanhas terminadas ou pausadas',
-        409,
-      );
-    return finalizeCampaign(this.db, id, u.id);
+    // Mesmas regras do worker: prazo de reporte + leitura final do gasto externo antes de qualquer devolução.
+    return reconcileCampaign({ db: this.db, adapters: this.adapters }, id, u.id);
   }
 
   // ───────── Contas publicitárias ─────────
@@ -964,6 +975,58 @@ export class AdminController {
     }));
   }
 
+  // ───────── Política de devoluções e liquidações (FIN-3) ─────────
+  @RequirePermissions('finance.read')
+  @Get('finance/refund-policy')
+  async refundPolicy() {
+    const s = await this.db.platformSetting.findUnique({ where: { key: 'refund_policy' } });
+    return {
+      policy: await getRefundPolicy(this.db),
+      defaults: DEFAULT_REFUND_POLICY,
+      cases: SettlementCaseLabels,
+      updatedAt: s?.updatedAt ?? null,
+      updatedById: s?.updatedById ?? null,
+    };
+  }
+
+  /** Altera a política para NOVAS reservas (as já pagas mantêm a política contratada, congelada na reserva). */
+  @RequirePermissions('finance.fees.manage')
+  @HttpCode(200)
+  @Post('finance/refund-policy')
+  async setRefundPolicy(@CurrentUser() u: AuthUser, @Body(Z(refundPolicyUpdateSchema)) b: any) {
+    const before = await getRefundPolicy(this.db);
+    await this.db.$transaction(async (tx) => {
+      await tx.platformSetting.upsert({
+        where: { key: 'refund_policy' },
+        update: { value: b.policy, updatedById: u.id },
+        create: { key: 'refund_policy', value: b.policy, updatedById: u.id },
+      });
+      await audit(tx, {
+        actorType: 'ADMIN',
+        actorUserId: u.id,
+        action: 'finance.refund_policy_updated',
+        targetType: 'platform_setting',
+        targetId: 'refund_policy',
+        data: { before, after: b.policy, reason: b.reason },
+      });
+    });
+    return { policy: await getRefundPolicy(this.db) };
+  }
+
+  @RequirePermissions('finance.read')
+  @Get('finance/settlements')
+  async settlements(@Query('status') status?: string, @Query('campaignId') campaignId?: string) {
+    const rows = await this.db.campaignSettlement.findMany({
+      where: {
+        ...(status ? { status: String(status).slice(0, 20) } : {}),
+        ...(campaignId ? { campaignId: String(campaignId) } : {}),
+      },
+      orderBy: { createdAt: 'desc' },
+      take: 200,
+    });
+    return rows.map(serializeSettlement);
+  }
+
   /** Nova versão de regra de taxas (versionada; campanhas guardam a versão aplicada). */
   @RequirePermissions('finance.fees.manage')
   @Post('finance/fee-rules')
@@ -1289,4 +1352,18 @@ export class AdminController {
       priceMinor: p.priceMinor === null ? null : n(p.priceMinor),
     }));
   }
+}
+
+function serializeSettlement(s: any) {
+  const num = (v: bigint | null) => (v === null || v === undefined ? null : Number(v));
+  return {
+    ...s,
+    platformSpendMinor: num(s.platformSpendMinor),
+    reconciledSpendMinor: num(s.reconciledSpendMinor),
+    mediaChargeMinor: num(s.mediaChargeMinor),
+    feeChargeMinor: num(s.feeChargeMinor),
+    taxChargeMinor: num(s.taxChargeMinor),
+    refundMinor: num(s.refundMinor),
+    overspendMinor: num(s.overspendMinor),
+  };
 }

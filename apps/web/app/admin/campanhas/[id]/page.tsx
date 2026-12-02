@@ -24,6 +24,16 @@ import { DESTINATION_LABEL, OBJECTIVE_LABEL, STATUS_LABEL } from '@/lib/labels';
 import { formatDate, formatDateTime, formatKz } from '@/lib/utils';
 import { useSession } from '@/lib/session';
 
+const SETTLEMENT_CASE: Record<string, string> = {
+  REJECTED_BEFORE_DELIVERY: 'Rejeitada antes de iniciar a veiculação',
+  CANCELLED_BEFORE_DELIVERY: 'Cancelada antes da publicação/veiculação',
+  TECHNICAL_FAILURE_BEFORE_DELIVERY: 'Falha técnica da PM2.0 antes da veiculação',
+  CANCELLED_AFTER_START: 'Cancelada depois de iniciar',
+  REJECTED_AFTER_DELIVERY: 'Rejeitada pela plataforma depois de iniciar',
+  COMPLETED: 'Concluída normalmente',
+  COMPLETED_WITHOUT_DELIVERY: 'Período terminado sem veiculação',
+};
+
 export default function AdminCampanha({ params }: { params: Promise<{ id: string }> }) {
   const { id } = use(params);
   const { me } = useSession();
@@ -31,6 +41,7 @@ export default function AdminCampanha({ params }: { params: Promise<{ id: string
   const [modal, setModal] = useState<null | 'approve' | 'reject' | 'request-changes' | 'cancel'>(null);
   const [reason, setReason] = useState('');
   const [note, setNote] = useState('');
+  const [techFailure, setTechFailure] = useState(false);
   const [busy, setBusy] = useState(false);
   const [toast, setToast] = useState<{ m: string; t: 'success' | 'error' } | null>(null);
   if (loading) return <LoadingBlock />;
@@ -107,17 +118,26 @@ export default function AdminCampanha({ params }: { params: Promise<{ id: string
                   Reprocessar publicação
                 </Button>
               )}
-            {['CONCLUIDA', 'CANCELADA', 'REJEITADA_EXTERNA', 'PAUSADA'].includes(c.status) &&
-              can('finance.adjust') && (
+            {['CONCLUIDA', 'CANCELADA', 'REJEITADA_EXTERNA'].includes(c.status) &&
+              can('finance.adjust') &&
+              c.settlements?.some((s: any) => s.status === 'PENDING') && (
                 <Button
                   variant="secondary"
                   loading={busy}
-                  onClick={() => act('reconcile', {}, 'Reconciliação concluída.')}
+                  onClick={() => act('reconcile', {}, 'Liquidação processada (ver estado abaixo).')}
                 >
-                  Reconciliar orçamento
+                  Executar liquidação
                 </Button>
               )}
-            {['AGUARDANDO_APROVACAO', 'APROVADA', 'ERRO_PUBLICACAO', 'PAUSADA'].includes(c.status) &&
+            {[
+              'AGUARDANDO_APROVACAO',
+              'APROVADA',
+              'ERRO_PUBLICACAO',
+              'EM_ANALISE_EXTERNA',
+              'AGENDADA',
+              'ACTIVA',
+              'PAUSADA',
+            ].includes(c.status) &&
               can('campaign.cancel') && (
                 <Button variant="ghost" onClick={() => setModal('cancel')}>
                   Cancelar
@@ -222,9 +242,32 @@ export default function AdminCampanha({ params }: { params: Promise<{ id: string
             {c.reservation && (
               <p>
                 Reserva {c.reservation.status}: {formatKz(c.reservation.amountMinor)} (consumido{' '}
-                {formatKz(c.reservation.consumedMinor)})
+                {formatKz(c.reservation.consumedMinor)}
+                {c.reservation.refundedMinor > 0 && `, devolvido ${formatKz(c.reservation.refundedMinor)}`})
               </p>
             )}
+            {c.settlements?.map((s: any) => (
+              <div key={s.id} className="mt-2 rounded border border-slate-200 p-2 text-xs">
+                <p className="font-semibold">
+                  Liquidação {s.status === 'SETTLED' ? 'concluída' : 'pendente'}
+                  {s.settlementCase && ` · ${SETTLEMENT_CASE[s.settlementCase] ?? s.settlementCase}`}
+                </p>
+                {s.status === 'PENDING' ? (
+                  <p className="text-slate-600">
+                    Aguarda a reconciliação do gasto externo (não antes de {formatDateTime(s.settleAfter)}).
+                    {s.lastError && (
+                      <span className="block text-amber-700">Última tentativa: {s.lastError}</span>
+                    )}
+                  </p>
+                ) : (
+                  <p className="text-slate-600">
+                    Gasto reconciliado {formatKz(s.reconciledSpendMinor)} · mídia{' '}
+                    {formatKz(s.mediaChargeMinor)} · taxa {formatKz(s.feeChargeMinor)} · imposto{' '}
+                    {formatKz(s.taxChargeMinor)} · <b>devolvido {formatKz(s.refundMinor)}</b>
+                  </p>
+                )}
+              </div>
+            ))}
             {c.payment && (
               <p>
                 Pagamento {c.payment.method} {c.payment.status} · {c.payment.environment}
@@ -336,7 +379,13 @@ export default function AdminCampanha({ params }: { params: Promise<{ id: string
               loading={busy}
               onClick={() =>
                 modal === 'cancel'
-                  ? act('cancel', { reason }, 'Campanha cancelada.')
+                  ? act(
+                      'cancel',
+                      { reason, technicalFailure: techFailure },
+                      c.externalObjects.length
+                        ? 'Campanha pausada e cancelada; devolução após reconciliação do gasto.'
+                        : 'Campanha cancelada e valores devolvidos segundo a política.',
+                    )
                   : act(
                       modal!,
                       {
@@ -363,6 +412,26 @@ export default function AdminCampanha({ params }: { params: Promise<{ id: string
             <Field label="Motivo (visível ao cliente)" htmlFor="reason">
               <Textarea id="reason" value={reason} onChange={(e) => setReason(e.target.value)} />
             </Field>
+          )}
+          {modal === 'cancel' && (
+            <>
+              <Alert tone="info">
+                {c.externalObjects.length
+                  ? 'Os objectos são pausados na plataforma. A devolução só é feita depois do prazo de reporte e da leitura final do gasto: mídia não consumida devolvida; taxa proporcional à entrega (ou integral se não houve veiculação).'
+                  : 'Nada chegou à plataforma: a devolução é imediata segundo a política de devoluções.'}
+              </Alert>
+              {(c.status === 'ERRO_PUBLICACAO' ||
+                c.jobs.some((j: any) => ['NEEDS_INTERVENTION', 'FAILED_RETRYABLE'].includes(j.status))) && (
+                <label className="flex items-center gap-2 text-sm">
+                  <input
+                    type="checkbox"
+                    checked={techFailure}
+                    onChange={(e) => setTechFailure(e.target.checked)}
+                  />
+                  Falha técnica da PM2.0 (devolução integral se não houve veiculação)
+                </label>
+              )}
+            </>
           )}
           {modal !== 'cancel' && (
             <Field label="Nota interna (opcional)" htmlFor="note">

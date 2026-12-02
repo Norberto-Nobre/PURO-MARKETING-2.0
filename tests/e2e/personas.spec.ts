@@ -183,6 +183,24 @@ test.describe.serial('auditoria funcional por perfil', () => {
     await page.getByLabel('Motivo').fill('Compensação de teste auditada');
     await page.getByRole('button', { name: 'Registar ajuste' }).click();
     await expect(page.getByText('Ajuste aplicado.')).toBeVisible();
+    // Política de devoluções (FIN-3): proposta pré-definida visível e configurável com justificação.
+    await expect(page.getByRole('heading', { name: 'Política de devoluções' })).toBeVisible();
+    const completed = page.getByLabel('Concluída normalmente');
+    await expect(completed).toHaveValue('CHARGE_FEE');
+    await expect(page.getByLabel('Cancelada (ou rejeitada) depois de iniciar')).toHaveValue(
+      'PROPORTIONAL_FEE',
+    );
+    await completed.selectOption('PROPORTIONAL_FEE');
+    await expect(page.getByRole('button', { name: 'Guardar política' })).toBeDisabled();
+    await page.getByLabel('Justificação da alteração').fill('Teste E2E da política');
+    await page.getByRole('button', { name: 'Guardar política' }).click();
+    await expect(page.getByText('Política actualizada (aplica-se a novas reservas).')).toBeVisible();
+    await page.reload();
+    await expect(page.getByLabel('Concluída normalmente')).toHaveValue('PROPORTIONAL_FEE');
+    await page.getByLabel('Concluída normalmente').selectOption('CHARGE_FEE');
+    await page.getByLabel('Justificação da alteração').fill('Repor a política proposta');
+    await page.getByRole('button', { name: 'Guardar política' }).click();
+    await expect(page.getByText('Política actualizada (aplica-se a novas reservas).')).toBeVisible();
     await page.goto('/admin/campanhas');
     await page
       .getByRole('row', { name: /Corte com saldo/ })

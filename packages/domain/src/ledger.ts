@@ -1,5 +1,6 @@
 import { PrismaClient, Tx, n } from '@pm2/database';
 import { DomainError } from './errors';
+import { getRefundPolicy } from './settings';
 
 /**
  * Ledger de dupla entrada com lançamentos imutáveis.
@@ -42,7 +43,7 @@ async function account(tx: Tx, scopeKey: string, code: AccountCode, currency = '
 
 export interface PostEntryInput {
   organizationId?: string | null;
-  type: 'TOPUP' | 'RESERVE' | 'CONSUME' | 'RELEASE' | 'ADJUSTMENT';
+  type: 'TOPUP' | 'RESERVE' | 'CONSUME' | 'RELEASE' | 'REFUND' | 'ADJUSTMENT';
   idempotencyKey: string;
   description: string;
   referenceType?: string;
@@ -170,6 +171,8 @@ export async function reserve(tx: Tx, r: ReserveInput) {
       mediaMinor: BigInt(r.mediaMinor),
       feeMinor: BigInt(r.feeMinor),
       taxMinor: BigInt(r.taxMinor),
+      // Condições contratadas: a política de devoluções em vigor no momento do pagamento fica congelada.
+      refundPolicy: (await getRefundPolicy(tx)) as any,
       idempotencyKey: key,
     },
   });
@@ -277,6 +280,72 @@ export async function releaseRemaining(
   });
   await bumpWallet(tx, res.organizationId, remaining, -remaining);
   return { released: remaining };
+}
+
+/** Montantes já consumidos de uma reserva, por rubrica, líquidos de devoluções (derivados do ledger). */
+export async function consumedByRubric(
+  db: PrismaClient | Tx,
+  reservationId: string,
+): Promise<{ media: number; fee: number; tax: number }> {
+  const rows = await db.$queryRaw<{ code: string; s: bigint | null }[]>`
+    SELECT a.code AS code, SUM(l.amount_minor) AS s FROM ledger_lines l
+    JOIN ledger_entries e ON e.id = l.entry_id JOIN ledger_accounts a ON a.id = l.account_id
+    WHERE e.reference_type = 'reservation' AND e.reference_id = ${reservationId}
+      AND a.code IN ('MEDIA_PAYABLE', 'FEE_REVENUE', 'TAX_PAYABLE')
+    GROUP BY a.code`;
+  const get = (c: string) => 0 - Number(rows.find((r) => r.code === c)?.s ?? 0) || 0;
+  return { media: get('MEDIA_PAYABLE'), fee: get('FEE_REVENUE'), tax: get('TAX_PAYABLE') };
+}
+
+/**
+ * Devolve ao saldo disponível valores JÁ consumidos de uma reserva (ex.: taxa cobrada na activação e não devida
+ * segundo a política). Lançamento REFUND equilibrado, idempotente pela chave; nunca devolve mais do que o
+ * consumido líquido de cada rubrica (verificado contra o ledger sob lock) nem do que o consumido da reserva (CHECK).
+ */
+export async function refundConsumed(
+  tx: Tx,
+  p: {
+    reservationId: string;
+    mediaMinor: number;
+    feeMinor: number;
+    taxMinor: number;
+    key: string;
+    description: string;
+    createdById?: string;
+  },
+) {
+  const res = await lockReservation(tx, p.reservationId);
+  const total = p.mediaMinor + p.feeMinor + p.taxMinor;
+  if (total <= 0) return { refunded: 0, duplicate: false };
+  if ([p.mediaMinor, p.feeMinor, p.taxMinor].some((v) => !Number.isSafeInteger(v) || v < 0))
+    throw new DomainError('LEDGER_INVALID', 'Montante de devolução inválido');
+  const dup = await tx.ledgerEntry.findUnique({ where: { idempotencyKey: p.key } });
+  if (dup) return { refunded: 0, duplicate: true };
+  const cur = await consumedByRubric(tx, res.id);
+  if (p.mediaMinor > cur.media || p.feeMinor > cur.fee || p.taxMinor > cur.tax)
+    throw new DomainError('REFUND_EXCEEDED', 'Devolução excede o consumido da reserva', 409);
+  await lockWallet(tx, res.organizationId);
+  await postEntry(tx, {
+    organizationId: res.organizationId,
+    type: 'REFUND',
+    idempotencyKey: p.key,
+    description: p.description,
+    referenceType: 'reservation',
+    referenceId: res.id,
+    createdById: p.createdById,
+    lines: [
+      { scope: SYSTEM, code: 'MEDIA_PAYABLE', amountMinor: p.mediaMinor },
+      { scope: SYSTEM, code: 'FEE_REVENUE', amountMinor: p.feeMinor },
+      { scope: SYSTEM, code: 'TAX_PAYABLE', amountMinor: p.taxMinor },
+      { scope: res.organizationId, code: 'CLIENT_AVAILABLE', amountMinor: -total },
+    ],
+  });
+  await tx.reservation.update({
+    where: { id: res.id },
+    data: { refundedMinor: BigInt(n(res.refundedMinor) + total) },
+  });
+  await bumpWallet(tx, res.organizationId, total, 0);
+  return { refunded: total, duplicate: false };
 }
 
 /** Ajuste administrativo com motivo (nunca edição directa de saldo). Débitos não podem tornar o saldo negativo. */

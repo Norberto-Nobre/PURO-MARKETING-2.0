@@ -5,8 +5,10 @@ import { ExternalObjectRecord } from '@pm2/integrations';
 import { audit, notify } from './audit';
 import { transition } from './campaigns';
 import { DomainError, notFound } from './errors';
-import { consume, releaseRemaining } from './ledger';
+import { consume } from './ledger';
 import { AdapterFactory } from './publication';
+import { getRefundPolicy } from './settings';
+import { applySettlement, openSettlements, ReconciledSpend, terminalKindOf } from './settlement';
 
 const SYNCABLE: CampaignStatus[] = ['EM_ANALISE_EXTERNA', 'AGENDADA', 'ACTIVA', 'PAUSADA'];
 /** Pausa preventiva quando o gasto atinge esta fracção do orçamento de mídia (atrasos de reporte das plataformas). */
@@ -46,6 +48,55 @@ async function spendInAoa(
   };
 }
 
+/** Importação idempotente de métricas diárias (upsert por fornecedor/objecto/data/janela). */
+async function importInsights(
+  db: PrismaClient,
+  c: { id: string; organizationId: string; provider: string },
+  adapter: ReturnType<AdapterFactory>,
+  objects: ExternalObjectRecord[],
+  since: string,
+  until: string,
+  now: Date,
+) {
+  const isMock = adapter.mode === 'mock';
+  const rows = await adapter.fetchInsights(objects, since, until);
+  for (const r of rows) {
+    const date = new Date(r.date + 'T00:00:00Z');
+    const data = {
+      currency: r.currency,
+      spendMinor: BigInt(r.spendMinor),
+      impressions: BigInt(r.impressions),
+      reach: BigInt(r.reach),
+      clicks: BigInt(r.clicks),
+      leads: r.leads,
+      conversations: r.conversations,
+      fetchedAt: now,
+      isMock,
+    };
+    await db.metricsDaily.upsert({
+      where: {
+        provider_externalObjectId_date_attributionWindow: {
+          provider: c.provider,
+          externalObjectId: r.externalObjectId,
+          date,
+          attributionWindow: r.attributionWindow,
+        },
+      },
+      update: data,
+      create: {
+        ...data,
+        organizationId: c.organizationId,
+        campaignId: c.id,
+        provider: c.provider,
+        externalObjectId: r.externalObjectId,
+        date,
+        attributionWindow: r.attributionWindow,
+      },
+    });
+  }
+  return rows.length;
+}
+
 export async function syncCampaign(
   d: { db: PrismaClient; adapters: AdapterFactory; config: AppConfig; now?: () => Date },
   campaignId: string,
@@ -79,43 +130,8 @@ export async function syncCampaign(
   // Métricas: importação idempotente (upsert por fornecedor/objecto/data/janela).
   const since = (c.startsAt ?? c.createdAt).toISOString().slice(0, 10);
   const until = new Date(Math.min(now.getTime(), (c.endsAt ?? now).getTime())).toISOString().slice(0, 10);
-  if (since <= until && c.status !== 'EM_ANALISE_EXTERNA') {
-    const rows = await adapter.fetchInsights(objects, since, until);
-    for (const r of rows) {
-      const date = new Date(r.date + 'T00:00:00Z');
-      const data = {
-        currency: r.currency,
-        spendMinor: BigInt(r.spendMinor),
-        impressions: BigInt(r.impressions),
-        reach: BigInt(r.reach),
-        clicks: BigInt(r.clicks),
-        leads: r.leads,
-        conversations: r.conversations,
-        fetchedAt: now,
-        isMock,
-      };
-      await db.metricsDaily.upsert({
-        where: {
-          provider_externalObjectId_date_attributionWindow: {
-            provider: c.provider,
-            externalObjectId: r.externalObjectId,
-            date,
-            attributionWindow: r.attributionWindow,
-          },
-        },
-        update: data,
-        create: {
-          ...data,
-          organizationId: c.organizationId,
-          campaignId: c.id,
-          provider: c.provider,
-          externalObjectId: r.externalObjectId,
-          date,
-          attributionWindow: r.attributionWindow,
-        },
-      });
-    }
-  }
+  if (since <= until && c.status !== 'EM_ANALISE_EXTERNA')
+    await importInsights(db, c, adapter, objects, since, until, now);
 
   const ended = c.endsAt && c.endsAt <= now;
   let target: CampaignStatus | null = null;
@@ -144,8 +160,21 @@ export async function syncCampaign(
   }
 
   if (target && target !== c.status) {
+    const terminal =
+      target === 'CONCLUIDA' ? 'COMPLETED' : target === 'REJEITADA_EXTERNA' ? 'REJECTED' : null;
+    const policy = terminal ? await getRefundPolicy(db) : null;
     await db.$transaction(async (tx) => {
       await transition(tx, c.id, target!, 'WORKER', { reason: reason || st.effectiveStatus });
+      // Estado terminal e liquidação pendente na MESMA transacção (nunca uma campanha terminada sem liquidação).
+      // A liquidação é adiada: só depois do prazo de reporte e de uma leitura final do gasto externo.
+      if (terminal && policy)
+        await openSettlements(tx, {
+          campaignId: c.id,
+          terminal,
+          requiresExternalReconciliation: true,
+          settleAfter: new Date(now.getTime() + policy.settlementDelayHours * 3600_000),
+          reason,
+        });
       const titles: Partial<Record<CampaignStatus, string>> = {
         ACTIVA: 'Campanha activa',
         AGENDADA: 'Campanha agendada',
@@ -161,64 +190,137 @@ export async function syncCampaign(
         link: `/app/campanhas/${c.id}`,
       });
     });
-    if (target === 'CONCLUIDA' || target === 'REJEITADA_EXTERNA') await finalizeCampaign(db, c.id);
   }
   return { status: target ?? c.status, external: st.normalized, spendAoa: spend.aoa, mock: isMock };
 }
 
+type SettlementDeps = { db: PrismaClient; adapters: AdapterFactory; now?: () => Date };
+const SETTLEMENT_ALERT_ATTEMPTS = 5;
+
 /**
- * Reconciliação final de orçamento: consome o gasto real (em AOA, limitado ao orçamento de mídia) e liberta o
- * remanescente para o saldo. Se a taxa não chegou a ser consumida (nunca activada), é libertada também.
+ * Executa UMA liquidação pendente, se e só se estiver pronta:
+ *  1. o prazo de reporte (`settleAfter`) já passou;
+ *  2. (com objectos externos) a plataforma confirma que não há veiculação em curso — caso contrário reenvia a
+ *     pausa e adia — e é feita uma leitura FINAL das métricas, importada antes de calcular o gasto;
+ *  3. o gasto é convertido para Kz com a cotação registada na campanha.
+ * Qualquer erro deixa a liquidação PENDENTE (sem movimentos) e regista a tentativa; nunca devolve "às cegas".
  */
-export async function finalizeCampaign(db: PrismaClient, campaignId: string, actorId?: string) {
-  const c = await db.campaign.findUniqueOrThrow({ where: { id: campaignId } });
-  const spend = await spendInAoa(db, campaignId);
-  return db.$transaction(async (tx) => {
-    const reservations = await tx.reservation.findMany({ where: { campaignId, status: { in: ['ACTIVE'] } } });
-    let consumedMedia = 0;
-    let released = 0;
-    for (const r of reservations) {
-      const mediaToConsume = Math.min(spend.aoa, n(r.mediaMinor));
-      if (mediaToConsume > 0) {
-        await consume(tx, {
-          reservationId: r.id,
-          mediaMinor: mediaToConsume,
-          feeMinor: 0,
-          taxMinor: 0,
-          key: `consume:${r.id}:media:final`,
-          description: 'Gasto de mídia reconciliado',
-          createdById: actorId,
-        });
-        consumedMedia += mediaToConsume;
-      }
-      released += (
-        await releaseRemaining(tx, {
-          reservationId: r.id,
-          key: `release:${r.id}:final`,
-          reason: 'reconciliação final',
-          createdById: actorId,
-        })
-      ).released;
-    }
-    await audit(tx, {
-      actorType: actorId ? 'ADMIN' : 'WORKER',
-      actorUserId: actorId,
-      organizationId: c.organizationId,
-      action: 'campaign.reconciled',
-      targetType: 'campaign',
-      targetId: campaignId,
-      data: { spendAoa: spend.aoa, consumedMedia, released },
+export async function runSettlement(
+  d: SettlementDeps,
+  settlementId: string,
+  actorId?: string,
+): Promise<{ status: 'SETTLED' | 'WAITING' | 'BLOCKED' | 'ALREADY_SETTLED'; reason?: string }> {
+  const db = d.db;
+  const now = d.now?.() ?? new Date();
+  const s = await db.campaignSettlement.findUniqueOrThrow({ where: { id: settlementId } });
+  if (s.status === 'SETTLED') return { status: 'ALREADY_SETTLED' };
+  if (s.settleAfter > now)
+    return {
+      status: 'WAITING',
+      reason: `Aguarda o prazo de reporte da plataforma (até ${s.settleAfter.toISOString()})`,
+    };
+  const fail = async (reason: string) => {
+    const u = await db.campaignSettlement.update({
+      where: { id: s.id },
+      data: { attempts: { increment: 1 }, lastError: reason.slice(0, 2000) },
     });
-    if (released > 0)
-      await notify(tx, {
-        organizationId: c.organizationId,
-        type: 'wallet.released',
-        title: 'Saldo libertado',
-        body: 'O valor não consumido da campanha voltou ao seu saldo disponível.',
-        link: '/app/carteira',
-      });
-    return { consumedMedia, released, spendAoa: spend.aoa };
+    if (u.attempts === SETTLEMENT_ALERT_ATTEMPTS)
+      await db.$transaction((tx) =>
+        notify(tx, {
+          audience: 'ADMIN',
+          type: 'admin.settlement.blocked',
+          title: 'Liquidação bloqueada',
+          body: `Campanha ${s.campaignId}: ${reason}`.slice(0, 500),
+          link: `/admin/campanhas/${s.campaignId}`,
+        }),
+      );
+    return reason;
+  };
+
+  let spend: ReconciledSpend = { aoa: 0, platform: 0, currency: null };
+  if (s.requiresExternalReconciliation) {
+    const c = await db.campaign.findUniqueOrThrow({ where: { id: s.campaignId } });
+    const res = await db.reservation.findUniqueOrThrow({ where: { id: s.reservationId } });
+    const objects = await objectsOf(db, c.id, res.campaignVersionId);
+    if (objects.length) {
+      try {
+        const adapter = d.adapters(c.provider);
+        const st = await adapter.getStatus(objects);
+        if (st.normalized === 'ACTIVE' && s.terminal !== 'COMPLETED') {
+          await adapter.pause(objects);
+          return {
+            status: 'WAITING',
+            reason: await fail('A plataforma ainda reporta veiculação: pausa reenviada, liquidação adiada'),
+          };
+        }
+        const since = (c.startsAt ?? c.createdAt).toISOString().slice(0, 10);
+        const until = new Date(Math.min(now.getTime(), (c.endsAt ?? now).getTime()))
+          .toISOString()
+          .slice(0, 10);
+        if (since <= until) await importInsights(db, c, adapter, objects, since, until, now);
+        spend = await spendInAoa(db, c.id);
+      } catch (e) {
+        return {
+          status: 'BLOCKED',
+          reason: await fail(`Reconciliação do gasto externo falhou: ${(e as Error).message}`),
+        };
+      }
+    }
+  }
+  const r = await db.$transaction((tx) => applySettlement(tx, s.id, spend, { now, actorId }));
+  return { status: r.duplicate ? 'ALREADY_SETTLED' : 'SETTLED' };
+}
+
+/** Executa as liquidações pendentes cujo prazo já passou (worker, a cada 15 min). */
+export async function settleDue(d: SettlementDeps, limit = 50) {
+  const now = d.now?.() ?? new Date();
+  const due = await d.db.campaignSettlement.findMany({
+    where: { status: 'PENDING', settleAfter: { lte: now } },
+    orderBy: { settleAfter: 'asc' },
+    take: limit,
   });
+  const out: { id: string; status: string; reason?: string }[] = [];
+  for (const s of due) {
+    try {
+      out.push({ id: s.id, ...(await runSettlement(d, s.id)) });
+    } catch (e) {
+      out.push({ id: s.id, status: 'ERROR', reason: (e as Error).message });
+    }
+  }
+  return out;
+}
+
+/**
+ * Reconciliação final pedida pela administração: abre a liquidação (se ainda não existir) para campanhas
+ * terminadas e tenta executá-la — sempre com as mesmas regras (prazo de reporte + leitura final do gasto).
+ */
+export async function reconcileCampaign(d: SettlementDeps, campaignId: string, actorId?: string) {
+  const db = d.db;
+  const now = d.now?.() ?? new Date();
+  const c = await db.campaign.findUniqueOrThrow({ where: { id: campaignId } });
+  const terminal = terminalKindOf(c.status);
+  if (!terminal)
+    throw new DomainError(
+      'INVALID_STATE',
+      'Liquidação apenas para campanhas concluídas, canceladas ou rejeitadas (cancele primeiro uma campanha pausada)',
+      409,
+    );
+  const hasExternal = (await db.externalCampaignObject.count({ where: { campaignId } })) > 0;
+  const policy = await getRefundPolicy(db);
+  await db.$transaction((tx) =>
+    openSettlements(tx, {
+      campaignId,
+      terminal,
+      requiresExternalReconciliation: hasExternal,
+      settleAfter: hasExternal ? new Date(now.getTime() + policy.settlementDelayHours * 3600_000) : now,
+      requestedById: actorId,
+      reason: 'Reconciliação pedida pela administração',
+    }),
+  );
+  const list = await db.campaignSettlement.findMany({ where: { campaignId } });
+  const results = [];
+  for (const s of list) results.push({ id: s.id, ...(await runSettlement(d, s.id, actorId)) });
+  return { results };
 }
 
 /** Pausa por cliente ou admin: pausa os objectos externos e regista. */
