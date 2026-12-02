@@ -8,7 +8,7 @@ const patterns = [
   ['Token Meta', /\bEAA[A-Za-z0-9]{40,}/],
   ['Token GitHub', /\bgh[pousr]_[A-Za-z0-9]{30,}/],
   ['Slack', /xox[baprs]-[A-Za-z0-9-]{10,}/],
-  ['URL com password', /mysql:\/\/[^:\s'"]+:(?!pm2_local_dev@|PASSWORD@|\$\{)[^@\s'"]{6,}@/],
+  ['URL com password', /mysql:\/\/[^:\s'"]+:(?!pm2_local_dev@|PASSWORD@|<|\$\{)[^@\s'"]{6,}@/],
   ['Ficheiro .env', null],
 ];
 let hits = 0;
