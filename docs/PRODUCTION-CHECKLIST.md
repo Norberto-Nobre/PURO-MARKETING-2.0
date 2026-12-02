@@ -7,12 +7,14 @@ Nada desta lista foi executado no VPS real (sem autorização de acesso). Cada i
 - [ ] **Jurídico:** termos e política de privacidade definitivos (Lei n.º 22/11, APD); regime da carteira pré-paga (não é conta bancária, sem transferências); publicidade regulada (saúde, imobiliário, financeiro).
 - [ ] **Fiscal:** IVA sobre a taxa de serviço (`taxBps`/`taxBase` reais); faturação certificada AGT (os recibos actuais são internos e não fiscais).
 - [ ] **Comercial:** regra de taxas publicada pelo Financeiro (Admin → Financeiro → Regras de taxas; regras ilustrativas são recusadas em produção); planos e créditos de IA.
-- [ ] **Política de rejeição externa (FIN-3):** decidir se a taxa PM2.0 é devolvida quando a plataforma rejeita depois da activação.
+- [x] **Política de devoluções (FIN-3) implementada** e configurável em Admin → Financeiro (proposta pré-definida: devolução integral antes da veiculação; taxa proporcional se cancelada depois de iniciar; taxa contratada se concluída; devolução só após reconciliar o gasto externo).
+- [ ] **Jurídico/comercial:** validar a política de devoluções proposta (ou ajustá-la na administração **antes** do primeiro pagamento real, porque cada reserva congela a política em vigor) e reflecti-la nos termos de serviço; confirmar o prazo de reporte (`settlementDelayHours`, 24 h por omissão).
 
 ## B. Servidor (Hostinger VPS KVM 2 · Ubuntu 24.04 · CloudPanel)
 
 - [ ] Inventário sem alterações: `nproc`, `free -h`, `df -h`, versões de Node/MySQL/Redis, portas 3000/4000 livres, sites existentes (ver DEPLOY §0).
-- [ ] **MySQL:** confirmar o motor (MySQL, não MariaDB). **Recomendado MySQL 8.4 LTS** (o 8.0 atingiu o fim de vida em abril de 2026). A aplicação é testada em 8.0 e 8.4.
+- [ ] **MySQL 8.4 LTS (versão recomendada, INF-2):** confirmar o motor (MySQL, não MariaDB) e a versão. Servidor novo → instalar 8.4 se o CloudPanel o oferecer. Servidor com 8.0 (fim de vida em abril de 2026) → executar o plano de actualização de DEPLOY §0 (backup, ensaio isolado com `restore-test.sh`, janela, verificação). Enquanto não for actualizado, 8.0 é compatível (CI testa 8.0 e 8.4), mas não é a configuração final.
+- [ ] Utilizador MySQL criado com o plugin por omissão (`caching_sha2_password`); não reactivar `mysql_native_password` em 8.4.
 - [ ] Base `pm2_prod` + utilizador dedicado com privilégios mínimos (incluindo `TRIGGER`), sem acesso remoto; triggers com `log_bin_trust_function_creators=1` **ou** migrações com utilizador administrativo (decisão do DBA, registada).
 - [ ] **Redis** local: `bind 127.0.0.1`, `requirepass`, `maxmemory-policy noeviction` (exigido pelo BullMQ).
 - [ ] **Node 22 LTS** e PM2 no utilizador do site; `pm2 startup` + `pm2 save`; `pm2-logrotate`.
@@ -42,7 +44,8 @@ Nada desta lista foi executado no VPS real (sem autorização de acesso). Cada i
 
 - [ ] `scripts/backup.sh` diário (cron), retenção 14 dias, **cópia fora do VPS** cifrada.
 - [ ] Restauro testado numa BD isolada: `scripts/restore-test.sh <dump>` (verifica migrações, equilíbrio do ledger e triggers). Já testado localmente.
-- [ ] Monitorização externa de `https://DOMINIO/api/ready`; alertas de disco e memória (80 %); Admin → Filas e intervenções (jobs em intervenção, pagamentos divergentes, deriva de saldos).
+- [ ] Monitorização externa de `https://DOMINIO/api/ready`; alertas de disco e memória (80 %); Admin → Filas e intervenções (jobs em intervenção, pagamentos divergentes, deriva de saldos); Admin → Financeiro → Liquidações pendentes (devoluções a aguardar reconciliação; alerta após 5 tentativas).
+- [ ] Worker com o agendamento `settlement` activo (a cada 15 min): confirmar no arranque e após cada deploy.
 - [ ] Plano de rollback compreendido: reverter código não reverte migrações (DEPLOY §10).
 
 ## E. E-mail
@@ -75,10 +78,12 @@ Nada desta lista foi executado no VPS real (sem autorização de acesso). Cada i
 
 ## I. Go/No-Go
 
-| Critério                                    | Responsável       | Evidência               |
-| ------------------------------------------- | ----------------- | ----------------------- |
-| A–E completos                               | Direcção + DevOps | este documento assinado |
-| Homologação AppyPay aprovada                | Financeiro        | registos A1–A10         |
-| Homologação Meta aprovada                   | Gestor de Tráfego | registos M1–M9          |
-| Autorização explícita para pagamentos reais | Direcção          | registo escrito         |
-| Autorização explícita para publicação real  | Direcção          | registo escrito         |
+| Critério                                    | Responsável         | Evidência                              |
+| ------------------------------------------- | ------------------- | -------------------------------------- |
+| A–E completos                               | Direcção + DevOps   | este documento assinado                |
+| Política de devoluções validada             | Direcção + Jurídico | registo da decisão e versão dos termos |
+| MySQL 8.4 LTS em produção (ou plano datado) | DevOps              | `SELECT VERSION()` + restore-test      |
+| Homologação AppyPay aprovada                | Financeiro          | registos A1–A10                        |
+| Homologação Meta aprovada                   | Gestor de Tráfego   | registos M1–M9                         |
+| Autorização explícita para pagamentos reais | Direcção            | registo escrito                        |
+| Autorização explícita para publicação real  | Direcção            | registo escrito                        |

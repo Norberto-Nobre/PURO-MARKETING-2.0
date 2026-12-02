@@ -1,7 +1,8 @@
 # Relatório de auditoria técnica e funcional — PM2.0
 
 - **Data:** 2026-12-02
-- **Base auditada:** `main` @ `23f3a53` (merge do PR #1); correcções na branch `claude/beautiful-cerf-ag428d`.
+- **Base auditada:** `main` @ `23f3a53` (merge do PR #1); correcções na branch `claude/beautiful-cerf-ag428d` ([PR #2](https://github.com/Norberto-Nobre/PURO-MARKETING-2.0/pull/2)).
+- **Actualização (2026-12-02, 2.ª iteração):** FIN-3 implementado (política de devoluções configurável), INF-2 resolvido no código e na documentação; 3 achados novos encontrados durante a implementação (FIN-4 a FIN-6), todos corrigidos.
 - **Âmbito:** código (segurança, lógica financeira, isolamento, desempenho, duplicação), integrações (comparadas com a documentação oficial Meta e AppyPay, lida nesta data), dependências, compatibilidade MySQL 8.0/8.4, infraestrutura e testes funcionais por perfil.
 - **Limites:** sem credenciais reais, sem acesso ao VPS, sem pagamentos reais e sem publicação de campanhas. Tudo o que depende disso está marcado como pendente.
 
@@ -9,13 +10,15 @@ Severidade: **Crítico** (perda financeira, falha de produção ou violação de
 
 ## 1. Resumo
 
-|                                                        | Crítico | Alto | Médio | Baixo | Total  |
-| ------------------------------------------------------ | ------- | ---- | ----- | ----- | ------ |
-| Encontrados                                            | 6       | 5    | 17    | 11    | **39** |
-| Corrigidos nesta auditoria                             | 6       | 3    | 17    | 7     | **33** |
-| Documentados/aceites ou dependentes de decisão externa | –       | 2    | –     | 4     | **6**  |
+|                                                   | Crítico | Alto | Médio | Baixo | Total  |
+| ------------------------------------------------- | ------- | ---- | ----- | ----- | ------ |
+| Encontrados (39 iniciais + 3 na 2.ª iteração)     | 6       | 6    | 19    | 11    | **42** |
+| Corrigidos                                        | 6       | 6    | 19    | 7     | **38** |
+| Aceites com mitigação documentada (não bloqueiam) | –       | –    | –     | 4     | **4**  |
 
-Depois das correcções: `npm audit` → **0 vulnerabilidades**; testes **91 unitários + 48 de integração (MySQL real) + 14 E2E (stack completa)**, todos a passar; CI com matriz **MySQL 8.0 e 8.4**.
+Nenhum achado Crítico ou Alto permanece aberto. O que falta para produção são acções externas (homologações AppyPay e Meta, actualização do MySQL no VPS, validações jurídicas/fiscais) — secção 6.
+
+Depois das correcções: `npm audit` → **0 vulnerabilidades**; testes **109 unitários + 63 de integração (MySQL real) + 14 E2E (stack completa)**, todos a passar; CI com matriz **MySQL 8.0 e 8.4**.
 
 ## 2. Achados e correcções
 
@@ -63,8 +66,34 @@ Depois das correcções: `npm audit` → **0 vulnerabilidades**; testes **91 uni
 | ----- | ----- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------- |
 | FIN-1 | Médio | Número do recibo `count()+1`: confirmações concorrentes podiam colidir e **abortar a confirmação**                                                                                                                     | ✅ Número determinístico por intenção                                                   |
 | FIN-2 | Médio | Aprovação/publicação com data de início ultrapassada encurtava a campanha **em silêncio** (violava "nunca deslocar datas")                                                                                             | ✅ Aprovação recusada e publicação em intervenção; pedido de novas datas ao cliente     |
-| FIN-3 | Alto  | Taxa PM2.0 retida quando a plataforma rejeita depois da activação                                                                                                                                                      | 📄 **Decisão comercial pendente** (devolver ou reter); comportamento actual documentado |
+| FIN-3 | Alto  | Taxa PM2.0 retida quando a plataforma rejeita depois da activação (sem política de devoluções)                                                                                                                         | ✅ **Política de devoluções configurável** implementada (secção 2.4.1)                  |
+| FIN-4 | Alto  | Liquidação final executada **no momento** em que a campanha terminava, com as métricas já importadas: gasto reportado mais tarde pela plataforma ficava por cobrar e o remanescente era devolvido antes de reconciliar | ✅ Liquidação adiada pelo prazo de reporte + leitura final obrigatória do gasto externo |
+| FIN-5 | Médio | Campanha que terminava ainda em análise externa ou agendada (ou era rejeitada enquanto pausada) não mudava de estado: a sincronização falhava e a reserva ficava presa                                                 | ✅ Transições `EM_ANALISE_EXTERNA/AGENDADA → CONCLUIDA` e `PAUSADA → REJEITADA_EXTERNA` |
+| FIN-6 | Médio | "Reconciliar orçamento" da administração libertava a reserva de campanhas **pausadas** (que podiam ser retomadas) sem leitura final do gasto                                                                           | ✅ Só campanhas terminadas; mesmas regras do worker; pausada tem de ser cancelada       |
 | —     | —     | Verificados sem defeitos: dupla entrada equilibrada, sem double spend concorrente, idempotência de créditos, libertação em rejeição/cancelamento, reconciliação final, ajustes com 4 olhos, ledger imutável (triggers) | ✅ Cobertos por testes de integração                                                    |
+
+#### 2.4.1 Política de devoluções (FIN-3)
+
+Implementada em `packages/contracts/src/settlement.ts` (cálculo puro) e `packages/domain/src/settlement.ts` + `sync.ts` (aplicação no ledger). Configurável em **Admin → Financeiro → Política de devoluções** (permissão `finance.fees.manage`, MFA, justificação obrigatória, auditada com valores antes/depois).
+
+| Cenário                                    | Política proposta (pré-definida)                           | Momento da devolução                                 |
+| ------------------------------------------ | ---------------------------------------------------------- | ---------------------------------------------------- |
+| Rejeitada antes de iniciar a veiculação    | Devolução integral (investimento + taxa + imposto)         | Imediata (interna) / após reconciliação (plataforma) |
+| Cancelada antes da publicação              | Devolução integral                                         | Imediata                                             |
+| Falha técnica da PM2.0 antes da veiculação | Devolução integral (só admin; exige evidência de falha)    | Após pausa e reconciliação                           |
+| Cancelada depois de iniciar                | Mídia não consumida devolvida; taxa proporcional à entrega | Após pausa e reconciliação                           |
+| Concluída normalmente                      | Mídia reconciliada, sobra devolvida; taxa contratada       | Após o prazo de reporte e leitura final              |
+| Período terminado sem veiculação           | Devolução integral                                         | Após o prazo de reporte e leitura final              |
+
+Regras:
+
+- **Nunca há devolução antes de reconciliar o gasto externo:** campanhas com objectos na plataforma ficam com liquidação PENDENTE até `settleAfter` (prazo de reporte configurável, 24 h por omissão, mínimo 1 h); nesse momento o worker confirma que não há veiculação (senão reenvia a pausa e adia), importa as métricas finais e converte o gasto com a cotação da campanha. Qualquer falha deixa a liquidação pendente, sem movimentos, e alerta a administração à 5.ª tentativa.
+- **Ledger:** movimentos `CONSUME` (mídia/taxa em falta), `REFUND` (novo: devolve taxa/imposto já cobrados — débito de `FEE_REVENUE`/`TAX_PAYABLE`, crédito de `CLIENT_AVAILABLE`) e `RELEASE` (remanescente), cada um com chave de idempotência própria; validação de que a reserva fica totalmente liquidada e de que o resultado coincide com o cálculo.
+- **Protecção contra duplicação:** uma liquidação por reserva (`UNIQUE`), `SELECT … FOR UPDATE` na liquidação e na reserva, estado `SETTLED` final, CHECK na BD `refunded_minor ≤ consumed_minor`; testado com execuções concorrentes.
+- **Condições contratadas:** a política em vigor no pagamento fica congelada na reserva (`reservations.refund_policy`); alterações posteriores só afectam novas reservas.
+- **A favor do cliente:** arredondamentos por defeito nas cobranças proporcionais; gasto acima do orçamento nunca é cobrado (registado como `overspend` e alertado).
+- **Auditoria:** `campaign.settled` com cenário, política aplicada, gasto, cobranças e devoluções; notificação ao cliente com o valor devolvido.
+- **Testes:** 18 unitários (cenários, invariantes por varrimento, arredondamento, validação) e 15 de integração (os seis cenários, prazo, falha de leitura, concorrência, política congelada, limites na BD, API com permissões).
 
 ### 2.5 Funcionalidades incompletas, botões sem efeito e dados fictícios
 
@@ -79,12 +108,12 @@ Depois das correcções: `npm audit` → **0 vulnerabilidades**; testes **91 uni
 
 ### 2.6 Infraestrutura
 
-| ID    | Sev.        | Achado                                                                                                                           | Estado                                                                                                                               |
-| ----- | ----------- | -------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------ |
-| INF-1 | **Crítico** | `ecosystem.config.cjs` apontava para `apps/web/node_modules/next`, que **não existe** com workspaces → `pm2-web` falharia no VPS | ✅ Resolvido com `require.resolve`; ensaio PM2 real em `NODE_ENV=production`: 3 processos online, `/api/ready` ok, Swagger desligado |
-| INF-2 | Alto        | **MySQL 8.0 atingiu o fim de vida (abril de 2026)**; o servidor previsto usa 8.0                                                 | 📄 Recomendação: MySQL **8.4 LTS** no VPS; compatibilidade 8.0 mantida e testada                                                     |
-| INF-3 | Médio       | CI testava apenas MySQL 8.4                                                                                                      | ✅ Matriz 8.0 + 8.4                                                                                                                  |
-| INF-4 | Baixo       | PM2 em modo _cluster_ implícito; worker não fechava os `Worker` do BullMQ no encerramento                                        | ✅ `exec_mode: fork`; encerramento ordenado                                                                                          |
+| ID    | Sev.        | Achado                                                                                                                           | Estado                                                                                                                                                              |
+| ----- | ----------- | -------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| INF-1 | **Crítico** | `ecosystem.config.cjs` apontava para `apps/web/node_modules/next`, que **não existe** com workspaces → `pm2-web` falharia no VPS | ✅ Resolvido com `require.resolve`; ensaio PM2 real em `NODE_ENV=production`: 3 processos online, `/api/ready` ok, Swagger desligado                                |
+| INF-2 | Alto        | **MySQL 8.0 atingiu o fim de vida (abril de 2026)**; o servidor previsto usa 8.0                                                 | ✅ **MySQL 8.4 LTS definido como versão recomendada**; 8.0 mantida compatível (CI); guia de actualização no VPS em DEPLOY (execução no servidor fica para a equipa) |
+| INF-3 | Médio       | CI testava apenas MySQL 8.4                                                                                                      | ✅ Matriz 8.0 + 8.4                                                                                                                                                 |
+| INF-4 | Baixo       | PM2 em modo _cluster_ implícito; worker não fechava os `Worker` do BullMQ no encerramento                                        | ✅ `exec_mode: fork`; encerramento ordenado                                                                                                                         |
 
 ### 2.7 Desempenho e qualidade de código
 
@@ -112,25 +141,29 @@ Verificado por testes automáticos (API e E2E): todas as rotas de cliente exigem
 | Autenticação                                 | `caching_sha2_password` por omissão | `mysql_native_password` desactivado por omissão | o Prisma usa `caching_sha2_password`: sem impacto                                                                      |
 | `mysqldump --set-gtid-purged=OFF --triggers` | ✅                                  | ✅                                              | restauro testado                                                                                                       |
 
-Execução: local em **8.0.46** (todos os testes); CI em **8.0 e 8.4**.
+| FK só para chaves primárias/únicas (`restrict_fk_on_non_standard_key`) | n/a | ON por omissão | todas as FK do schema referem PK/UNIQUE: sem impacto |
+
+Execução: local em **8.0.46** (todos os testes); CI em **8.0 e 8.4** (incluindo a migração `20261202120000_refund_policy_settlements`).
+
+**Decisão (INF-2):** MySQL **8.4 LTS** é a versão recomendada para produção; 8.0 continua suportada pelo código enquanto o VPS não for actualizado, mas está em fim de vida e não deve ser a versão final. MariaDB não é suportada.
 
 ## 5. Auditoria funcional por perfil (E2E na stack completa)
 
-| Perfil              | Verificado                                                                                                                  |
-| ------------------- | --------------------------------------------------------------------------------------------------------------------------- |
-| Cliente novo        | registo, confirmação de e-mail, orientação para o perfil, assistente bloqueado sem perfil, páginas sem erros                |
-| Cliente com saldo   | carregamento GPO (FAKE) → webhook → crédito e recibo; campanha paga **só com saldo** (sem nova cobrança); notificações      |
-| Cliente sem saldo   | cobrança só do valor em falta, pendente até confirmação, reserva, aprovação e publicação (mock)                             |
-| Gestor de tráfego   | pede alterações com motivo; **sem** acesso ao financeiro e aos utilizadores                                                 |
-| Cliente (reenvio)   | vê o motivo, corrige, reenvia; reserva antiga libertada e nova criada (sem dupla reserva)                                   |
-| Financeiro          | cotação, ajuste auditado, reconciliação sem divergências; **sem** botão de aprovar                                          |
-| Super administrador | 11 páginas de administração sem erros; regra "uma conta por anunciante"; aprovação → worker → em análise externa; auditoria |
-| Sem permissões      | `/admin` recusado na interface; API 403                                                                                     |
-| Transversal         | 2 passos, orçamento 10.907,75 Kz, responsivo 360/390/768/1440 sem scroll horizontal, menu móvel, isolamento                 |
+| Perfil              | Verificado                                                                                                                    |
+| ------------------- | ----------------------------------------------------------------------------------------------------------------------------- |
+| Cliente novo        | registo, confirmação de e-mail, orientação para o perfil, assistente bloqueado sem perfil, páginas sem erros                  |
+| Cliente com saldo   | carregamento GPO (FAKE) → webhook → crédito e recibo; campanha paga **só com saldo** (sem nova cobrança); notificações        |
+| Cliente sem saldo   | cobrança só do valor em falta, pendente até confirmação, reserva, aprovação e publicação (mock)                               |
+| Gestor de tráfego   | pede alterações com motivo; **sem** acesso ao financeiro e aos utilizadores                                                   |
+| Cliente (reenvio)   | vê o motivo, corrige, reenvia; reserva antiga libertada e nova criada (sem dupla reserva)                                     |
+| Financeiro          | cotação, ajuste auditado, reconciliação sem divergências, política de devoluções alterada e reposta; **sem** botão de aprovar |
+| Super administrador | 11 páginas de administração sem erros; regra "uma conta por anunciante"; aprovação → worker → em análise externa; auditoria   |
+| Sem permissões      | `/admin` recusado na interface; API 403                                                                                       |
+| Transversal         | 2 passos, orçamento 10.907,75 Kz, responsivo 360/390/768/1440 sem scroll horizontal, menu móvel, isolamento                   |
 
 ## 6. Dependências externas pendentes
 
 1. **AppyPay:** credenciais sandbox, homologação dos casos A1–A10 e confirmação dos itens não documentados (UMM, códigos de falha, fuso de `dueDate`, regras da referência) — ver [HOMOLOGACAO-APPYPAY.md](HOMOLOGACAO-APPYPAY.md).
 2. **Meta:** app _Business_, Business Verification, App Review/Advanced Access, System User com contas e activos, versão fixada, testes M1–M9 em PAUSED — ver [HOMOLOGACAO-META.md](HOMOLOGACAO-META.md).
-3. **Comercial/jurídico/fiscal:** regra de taxas comercial, política de taxa em rejeição externa (FIN-3), termos e privacidade (Lei 22/11), IVA, faturação certificada AGT.
-4. **Infraestrutura:** versão MySQL no VPS (recomendado 8.4 LTS), SMTP, domínio/SSL, backups externos — ver [PRODUCTION-CHECKLIST.md](PRODUCTION-CHECKLIST.md).
+3. **Comercial/jurídico/fiscal:** regra de taxas comercial, validação jurídica da política de devoluções implementada (FIN-3) e da sua inclusão nos termos, privacidade (Lei 22/11), IVA, faturação certificada AGT.
+4. **Infraestrutura:** instalar ou actualizar o MySQL do VPS para 8.4 LTS (plano em [DEPLOY-HOSTINGER-CLOUDPANEL.md](DEPLOY-HOSTINGER-CLOUDPANEL.md)), SMTP, domínio/SSL, backups externos — ver [PRODUCTION-CHECKLIST.md](PRODUCTION-CHECKLIST.md).
