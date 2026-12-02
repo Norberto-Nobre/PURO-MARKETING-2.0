@@ -15,11 +15,17 @@ concurrency:
 # Sem deploy automático para produção (requer autorização explícita).
 jobs:
   quality:
+    name: quality (MySQL ${{ matrix.mysql }})
     runs-on: ubuntu-24.04
     timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        # 8.0 = versão prevista no VPS (CloudPanel); 8.4 = LTS actual. Ambas têm de passar.
+        mysql: ['8.0', '8.4']
     services:
       mysql:
-        image: mysql:8.4
+        image: mysql:${{ matrix.mysql }}
         env:
           MYSQL_ROOT_PASSWORD: ci_root_only
           MYSQL_DATABASE: pm2_test
@@ -51,7 +57,10 @@ jobs:
           npm run env:check
           npm run secrets:scan
       - uses: gitleaks/gitleaks-action@v2
+        if: matrix.mysql == '8.4'
         env: { GITHUB_TOKEN: '${{ secrets.GITHUB_TOKEN }}' }
+      - name: Versão do servidor MySQL
+        run: mysql -h127.0.0.1 -uroot -pci_root_only -N -e "SELECT VERSION()"
       - run: npm run build:packages
       - run: npm run lint
       - run: npm run format:check
@@ -86,7 +95,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: playwright-report
+          name: playwright-report-mysql-${{ matrix.mysql }}
           path: |
             playwright-report
             test-results
