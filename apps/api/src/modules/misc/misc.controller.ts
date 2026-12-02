@@ -7,7 +7,7 @@ import { AppConfig } from '@pm2/config';
 import { n } from '@pm2/database';
 import { DomainError, PrismaFakeChargeStore } from '@pm2/domain';
 import { FakePaymentProvider, PaymentProvider } from '@pm2/integrations';
-import { AuthUser, CurrentOrg, CurrentUser, OrgContext, Public, RequireOrg } from '../../common/context';
+import { AuthUser, CurrentOrg, CurrentUser, OrgContext, Public, RequireOrg, SkipCsrf } from '../../common/context';
 import { MailerService } from '../../common/mailer.service';
 import { PrismaService } from '../../common/prisma.service';
 import { APP_CONFIG, PAYMENT_PROVIDER } from '../../common/tokens';
@@ -180,6 +180,7 @@ export class LeadsSupportController {
 /** Utilitários de desenvolvimento/teste. Recusados fora de development/test/demo e sem provedor fake. */
 @ApiTags('dev')
 @Public()
+@SkipCsrf()
 @Controller('dev')
 export class DevController {
   constructor(private readonly db: PrismaService, private readonly mailer: MailerService, @Inject(APP_CONFIG) private readonly cfg: AppConfig, @Inject(PAYMENT_PROVIDER) private readonly payments: PaymentProvider) {}

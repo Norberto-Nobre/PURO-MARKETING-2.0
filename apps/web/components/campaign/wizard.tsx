@@ -199,6 +199,11 @@ export function CampaignWizard({ campaignId: initialId }: { campaignId?: string 
     setResult((r: any) => ({ ...r, payment: p, status: c.status }));
   }
 
+  const locked = !!existing.data && !['RASCUNHO', 'ALTERACOES_SOLICITADAS'].includes(existing.data.status);
+  useEffect(() => {
+    if (locked && initialId) router.replace(`/app/campanhas/${initialId}`);
+  }, [locked, initialId, router]);
+
   if (opts.loading || (initialId && existing.loading)) return <LoadingBlock />;
   if (opts.error) return <ErrorState error={opts.error} onRetry={opts.reload} />;
   if (existing.error) return <ErrorState error={existing.error} onRetry={existing.reload} />;

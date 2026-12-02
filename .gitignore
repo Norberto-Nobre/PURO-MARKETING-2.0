@@ -28,3 +28,4 @@ credentials*.json
 .idea/
 .test-storage/
 next-env.d.ts.bak
+.e2e-storage/
