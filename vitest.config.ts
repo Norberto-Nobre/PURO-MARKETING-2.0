@@ -30,7 +30,7 @@ export default defineConfig({
           globalSetup: ['tests/integration/global-setup.ts'],
           fileParallelism: false,
           pool: 'forks',
-          poolOptions: { forks: { singleFork: true } },
+          maxWorkers: 1,
           testTimeout: 30000,
           hookTimeout: 60000,
         },
