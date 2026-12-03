@@ -47,6 +47,28 @@ export const envSchema = z.object({
   FB_REDIRECT_URI: optStr,
   FB_CONFIG_ID: optStr,
   META_PROVIDER_MODE: z.enum(['real', 'mock']).optional(),
+  /** Taxa inicial AOA por 1 USD — recurso controlado quando não há cotação válida registada pelo Financeiro. */
+  META_EXCHANGE_RATE_AOA_PER_USD: optStr.refine(
+    (v) => v === undefined || (/^\d{1,7}(\.\d{1,6})?$/.test(v) && Number(v) > 0),
+    'deve ser um número positivo com ponto decimal (ex.: 950.25)',
+  ),
+  /** Estado inicial dos objectos criados na Meta. Só PAUSED é aceite: nenhuma configuração activa anúncios. */
+  META_CAMPAIGN_DEFAULT_STATUS: z
+    .string()
+    .optional()
+    .transform((v) => (v === undefined || v.trim() === '' ? 'PAUSED' : v.trim().toUpperCase()))
+    .pipe(
+      z.literal('PAUSED', { error: 'só PAUSED é permitido (a activação exige aprovação e verificações)' }),
+    ),
+  /** Business Manager da Puro Marketing (informativo/diagnóstico; não limita contas adicionais). */
+  META_BUSINESS_MANAGER_ID: optStr.refine((v) => v === undefined || /^\d{5,25}$/.test(v), 'ID numérico'),
+  /** Conta de anúncios inicial (act_<id> ou <id>) — sugerida na importação; a arquitectura continua multi-conta. */
+  META_AD_ACCOUNT_ID: optStr.refine(
+    (v) => v === undefined || /^(act_)?\d{5,25}$/.test(v),
+    'formato act_<número> ou <número>',
+  ),
+  /** Página oficial da Puro Marketing — nunca substitui automaticamente a Página de um cliente. */
+  META_PAGE_ID: optStr.refine((v) => v === undefined || /^\d{5,25}$/.test(v), 'ID numérico'),
 
   APPYPAY_ENV: z.enum(['sandbox', 'production']).default('sandbox'),
   APPYPAY_CLIENT_ID: optStr,
@@ -99,6 +121,18 @@ export interface AppConfig extends RawEnv {
     resource?: string;
   };
   meta: { oauthConfigured: boolean; systemUserConfigured: boolean; missing: string[] };
+}
+
+/** Resumo seguro (sem segredos) da configuração Meta da Puro Marketing para o painel de integrações. */
+export function metaBusinessConfig(cfg: AppConfig) {
+  const acct = cfg.META_AD_ACCOUNT_ID;
+  return {
+    defaultStatus: cfg.META_CAMPAIGN_DEFAULT_STATUS,
+    exchangeRateFallback: cfg.META_EXCHANGE_RATE_AOA_PER_USD ?? null,
+    businessManagerId: cfg.META_BUSINESS_MANAGER_ID ?? null,
+    initialAdAccountId: acct ? (acct.startsWith('act_') ? acct : `act_${acct}`) : null,
+    officialPageId: cfg.META_PAGE_ID ?? null,
+  };
 }
 
 export class ConfigError extends Error {

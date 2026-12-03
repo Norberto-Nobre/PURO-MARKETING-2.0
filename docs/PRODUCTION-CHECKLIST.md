@@ -66,6 +66,12 @@ Nada desta lista foi executado no VPS real (sem autorização de acesso). Cada i
 - [ ] System User com as contas de anúncios (uma por anunciante) e as Páginas/IG partilhados; token em `META_SYSTEM_USER_TOKEN`.
 - [ ] `META_GRAPH_API_VERSION` fixada (confirmar a mais recente no App Dashboard; documentação de 2026-12-02: v26.0, exemplos em v27.0).
 - [ ] **Cotação AOA → moeda das contas** (a Meta não suporta AOA) registada pelo Financeiro com fonte e validade, e processo diário de actualização.
+- [ ] Variáveis da conta Puro Marketing: `META_BUSINESS_MANAGER_ID`, `META_AD_ACCOUNT_ID` (importar e atribuir manualmente às organizações), `META_PAGE_ID` (informativa; nunca usada como Página de clientes), `META_CAMPAIGN_DEFAULT_STATUS=PAUSED`.
+- [ ] Após o deploy, em Admin → Públicos, rever e (se necessário) usar **Aplicar Angola** para dar nova versão COUNTRY aos públicos existentes (motivo auditado; campanhas anteriores não mudam).
+- [ ] Em Admin → Públicos → Negócios associados, confirmar só descrições genéricas (sem dados pessoais) antes de ficarem visíveis a outras empresas.
+- [ ] `META_EXCHANGE_RATE_AOA_PER_USD` só como recurso inicial; confirmar que o Financeiro regista cotações diárias (as cotações registadas prevalecem sempre).
+- [ ] Ambientes com modelos de público já existentes: confirmar que todos os modelos publicados usam Angola (COUNTRY) — publicar nova versão onde necessário (REQUISITOS-ULTIMA-REUNIAO.md, D6).
+- [ ] Rever a fila "Negócios associados" (estado "A rever") antes do arranque comercial.
 - [ ] Testes M1–M9 com `AD_PUBLICATION_ENABLED=true` e `META_PUBLICATION_ENABLED=false` (objectos em PAUSED, apagados no fim).
 - [ ] **Com autorização explícita:** `META_PUBLICATION_ENABLED=true`; primeira campanha de valor mínimo acompanhada (revisão, gasto, pausa preventiva a 95 %).
 

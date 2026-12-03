@@ -12,6 +12,8 @@ import {
   ExternalObjectRecord,
   PublishContext,
   UnavailableAdapter,
+  listPagePosts,
+  demoPagePosts,
 } from './index';
 
 function memStore(): ExternalObjectStore & { rows: Map<string, ExternalObjectRecord> } {
@@ -345,5 +347,98 @@ describe('MetaAdsAdapter — conformidade com a documentação oficial (verifica
     expect(rows.map((r) => r.spendMinor)).toEqual([998, 1554]);
     expect(rows[0].leads).toBe(2);
     expect(calls).toBe(2);
+  });
+  it('META_BUSINESS_MANAGER_ID: descobre contas próprias + de clientes do Business Manager, sem duplicados', async () => {
+    const paths: string[] = [];
+    const acc = (id: string) => ({
+      id,
+      name: id,
+      currency: 'USD',
+      timezone_name: 'Africa/Luanda',
+      account_status: 1,
+    });
+    const f = vi.fn(async (url: string) => {
+      const u = new URL(url);
+      paths.push(u.pathname);
+      if (u.pathname.endsWith('/owned_ad_accounts'))
+        return new Response(JSON.stringify({ data: [acc('act_1'), acc('act_2')] }));
+      if (u.pathname.endsWith('/client_ad_accounts'))
+        return new Response(JSON.stringify({ data: [acc('act_2'), acc('act_3')] }));
+      return new Response(JSON.stringify({ data: [acc('act_me')] }));
+    });
+    const g = new GraphClient({ version: 'v99.0', accessToken: 't', fetchImpl: f as any });
+    const withBm = await new MetaAdsAdapter(g, { businessId: '987' }).discoverAccounts();
+    expect(withBm.map((x) => x.externalId)).toEqual(['act_1', 'act_2', 'act_3']);
+    expect(paths).toEqual(['/v99.0/987/owned_ad_accounts', '/v99.0/987/client_ad_accounts']);
+    paths.length = 0;
+    const noBm = await new MetaAdsAdapter(g).discoverAccounts();
+    expect(noBm.map((x) => x.externalId)).toEqual(['act_me']);
+    expect(paths).toEqual(['/v99.0/me/adaccounts']);
+  });
+
+  it('META_CAMPAIGN_DEFAULT_STATUS: estado inicial configurado é aplicado e só PAUSED é aceite', async () => {
+    const posts: { path: string; body: Record<string, string> }[] = [];
+    let id = 0;
+    const f = vi.fn(async (url: string, init?: RequestInit) => {
+      const u = new URL(url);
+      if (init?.method === 'POST') {
+        const body: Record<string, string> = {};
+        if (init.body instanceof URLSearchParams) init.body.forEach((v, k) => (body[k] = v));
+        posts.push({ path: u.pathname, body });
+        if (u.pathname.endsWith('/adimages'))
+          return new Response(JSON.stringify({ images: { 'a.jpg': { hash: 'H' } } }));
+        return new Response(JSON.stringify({ id: `x_${++id}` }));
+      }
+      return new Response(JSON.stringify({ data: [] }));
+    });
+    const a = new MetaAdsAdapter(
+      new GraphClient({ version: 'v99.0', accessToken: 't', fetchImpl: f as any }),
+      {
+        initialStatus: 'PAUSED',
+      },
+    );
+    await a.publishPaused(ctx, memStore());
+    const created = posts.filter((p) => /\/(campaigns|adsets|ads)$/.test(p.path));
+    expect(created).toHaveLength(3);
+    expect(created.every((p) => p.body.status === 'PAUSED')).toBe(true);
+    expect(posts.some((p) => p.body.status === 'ACTIVE')).toBe(false);
+  });
+});
+
+describe('publicações existentes da Página (só leitura)', () => {
+  it('obtém o token de Página e lista publicações, marcando as não elegíveis', async () => {
+    const calls: string[] = [];
+    const f = vi.fn(async (url: string) => {
+      calls.push(url);
+      const body = url.includes('/published_posts')
+        ? {
+            data: [
+              {
+                id: '111_1',
+                message: 'Olá',
+                full_picture: 'https://x/y.jpg',
+                is_eligible_for_promotion: true,
+              },
+              { id: '111_2', is_eligible_for_promotion: false },
+            ],
+          }
+        : { access_token: 'PAGE_TOKEN', id: '111' };
+      return new Response(JSON.stringify(body), { status: 200 });
+    });
+    const posts = await listPagePosts(
+      { version: 'v99.0', userAccessToken: 'USER', fetchImpl: f as any },
+      '111',
+    );
+    expect(posts).toEqual([
+      expect.objectContaining({ id: '111_1', message: 'Olá', imageUrl: 'https://x/y.jpg', eligible: true }),
+      expect.objectContaining({ id: '111_2', message: null, eligible: false }),
+    ]);
+    expect(calls[0]).toContain('/111?');
+    expect(calls[1]).toContain('/111/published_posts');
+    // Apenas pedidos GET: a publicação original nunca é alterada.
+    for (const c of f.mock.calls) expect((c as any[])[1]?.method ?? 'GET').toBe('GET');
+  });
+  it('publicações DEMO claramente marcadas', () => {
+    expect(demoPagePosts('demo_page').every((p) => p.demo && p.id.startsWith('demo_page_'))).toBe(true);
   });
 });

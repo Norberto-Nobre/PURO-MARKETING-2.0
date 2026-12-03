@@ -58,6 +58,7 @@ O utilizador MySQL precisa de `TRIGGER`; com binlog activo, configure `log_bin_t
 
 ## Documentação
 
+- [REQUISITOS-ULTIMA-REUNIAO.md](docs/REQUISITOS-ULTIMA-REUNIAO.md) — requisitos da última reunião: rastreabilidade, testes e decisões pendentes (2026-12-03)
 - [AUDIT-REPORT.md](docs/AUDIT-REPORT.md) — auditoria técnica e funcional (2026-12-02)
 - [PRODUCTION-CHECKLIST.md](docs/PRODUCTION-CHECKLIST.md) — passagem a produção
 - [HOMOLOGACAO-APPYPAY.md](docs/HOMOLOGACAO-APPYPAY.md) · [HOMOLOGACAO-META.md](docs/HOMOLOGACAO-META.md) — homologação com citações da documentação oficial
@@ -71,6 +72,7 @@ O utilizador MySQL precisa de `TRIGGER`; com binlog activo, configure `log_bin_t
 
 ## Regras inegociáveis implementadas
 
+- Segmentação automática: o cliente não escolhe localização, idade, interesses nem posicionamentos — o público vem do modelo publicado pela administração (Angola, todo o país, por defeito) e fica congelado na versão submetida.
 - Pagamento **não** publica: confirmação → reserva → aprovação humana versionada → worker revalida → criação em `PAUSED` → activação só com `AD_PUBLICATION_ENABLED` + `META_PUBLICATION_ENABLED`.
 - Dinheiro em cêntimos inteiros (BIGINT), ledger de dupla entrada imutável (triggers MySQL), sem saldo negativo.
 - Nenhum teste gasta dinheiro, cobra clientes, cria anúncios activos ou envia mensagens reais. Produção desligada por defeito.

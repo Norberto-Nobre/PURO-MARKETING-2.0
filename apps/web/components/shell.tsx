@@ -7,6 +7,7 @@ import { cn } from '@/lib/utils';
 import { useSession } from '@/lib/session';
 import { useApi } from '@/lib/api';
 import { Alert, LoadingBlock, Wordmark } from '@/components/ui';
+import { HelpMenu, OnboardingTour } from '@/components/onboarding';
 
 export interface NavItem {
   href: string;
@@ -26,6 +27,7 @@ function NavLinks({ items, onNavigate }: { items: NavItem[]; onNavigate?: () => 
             key={it.href}
             href={it.href}
             onClick={onNavigate}
+            data-tour={it.href}
             aria-current={active ? 'page' : undefined}
             className={cn(
               'flex items-center gap-3 rounded-lg px-3 py-2 text-sm font-medium transition-colors',
@@ -124,6 +126,7 @@ export function Shell({
           className="-ml-1 rounded-md p-2 text-slate-600 lg:hidden"
           onClick={() => setOpen(true)}
           aria-label="Abrir menu"
+          data-tour="menu"
           aria-expanded={open}
         >
           <Menu className="h-5 w-5" />
@@ -171,6 +174,7 @@ export function Shell({
           </div>
         )}
         <div className="ml-auto flex items-center gap-2">
+          {area === 'client' && orgId && <HelpMenu />}
           {area === 'client' && (
             <Link
               href="/app/notificacoes"
@@ -200,6 +204,7 @@ export function Shell({
         )}
         {children}
       </main>
+      {area === 'client' && orgId && <OnboardingTour />}
     </div>
   );
 }

@@ -24,6 +24,19 @@ Legenda de integrações: IMPLEMENTADA E TESTADA EM SANDBOX · TESTADA EM MOCK �
 
 As restantes conclusões: As integrações foram confrontadas com a documentação oficial Meta e AppyPay (agora acessível). Dependências: 0 vulnerabilidades. CI com MySQL 8.0 e 8.4. Ver [AUDIT-REPORT.md](AUDIT-REPORT.md), [HOMOLOGACAO-META.md](HOMOLOGACAO-META.md), [HOMOLOGACAO-APPYPAY.md](HOMOLOGACAO-APPYPAY.md) e [PRODUCTION-CHECKLIST.md](PRODUCTION-CHECKLIST.md).
 
+## Requisitos da última reunião (2026-12-03)
+
+✅ Implementados na branch `claude/requisitos-reuniao` (PR empilhado sobre o PR #2). Detalhe e rastreabilidade em
+[REQUISITOS-ULTIMA-REUNIAO.md](REQUISITOS-ULTIMA-REUNIAO.md).
+
+- Localização automática (Angola) e posicionamentos automáticos; segmentação manual removida do assistente.
+- Associação automática de negócios "Outro" ao público mais próximo, guardados e reutilizados, com revisão humana quando incerta (`/admin/publicos/negocios`).
+- "Desempenho dos Públicos" (`/admin/publicos/desempenho`), só leitura e só com métricas reais.
+- Ecrã preparatório (plataforma + Página) e exactamente dois passos; promoção de publicações existentes (dados reais dependem da homologação).
+- Uma autorização activa por plataforma e organização; tutorial interactivo com progresso guardado; 5 variáveis Meta.
+- Migração `20261203120000_meeting_requirements` (3 tabelas novas, 1 coluna, CHECKs e triggers de imutabilidade).
+- **Testes:** 136 unitários, 72 de integração, 17 E2E — todos a passar.
+
 ## Estado das integrações
 
 | Integração                           | Estado                         | Diferença mock / sandbox / produção                                                                                                                                                                                                                                                                                           |

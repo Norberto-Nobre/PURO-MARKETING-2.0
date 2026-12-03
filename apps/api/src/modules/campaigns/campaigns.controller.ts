@@ -20,6 +20,7 @@ import {
   cancelCampaign,
   createDraft,
   createPaymentIntentTx,
+  effectiveTemplateSlug,
   dispatchCharge,
   duplicateCampaign,
   notify,
@@ -49,7 +50,13 @@ export class CampaignsController {
   @Get('options')
   async options(@CurrentOrg() org: OrgContext) {
     const profile = await this.db.businessProfile.findUnique({ where: { organizationId: org.id } });
-    const tpl = BUSINESS_CATALOG.find((t) => t.slug === profile?.businessTypeSlug);
+    const effSlug = profile ? effectiveTemplateSlug(profile) : null;
+    const tpl = BUSINESS_CATALOG.find((t) => t.slug === effSlug);
+    const tplRow = effSlug ? await this.db.audienceTemplate.findUnique({ where: { slug: effSlug } }) : null;
+    const tplVersion = tplRow?.currentVersionId
+      ? await this.db.audienceTemplateVersion.findUnique({ where: { id: tplRow.currentVersionId } })
+      : null;
+    const geoMode = ((tplVersion?.data as any)?.geoMode ?? 'COUNTRY') as string;
     let limits: any = null;
     try {
       const r = await activeFeeRule(this.db);
@@ -69,7 +76,12 @@ export class CampaignsController {
     }
     const assets = await this.db.platformAsset.findMany({
       where: { organizationId: org.id, status: 'AUTHORIZED' },
-      select: { type: true, name: true, externalId: true, provider: true },
+      select: { id: true, type: true, name: true, provider: true },
+      orderBy: { createdAt: 'asc' },
+    });
+    const connections = await this.db.connectedAccount.findMany({
+      where: { organizationId: org.id, status: 'CONNECTED' },
+      select: { provider: true, displayName: true },
     });
     return {
       today: todayInLuanda(),
@@ -88,11 +100,27 @@ export class CampaignsController {
       businessType: profile
         ? {
             slug: profile.businessTypeSlug,
-            name: tpl?.name ?? profile.businessTypeOther ?? 'Outro',
-            geoMode: tpl?.geo.mode ?? 'PROVINCE',
+            name:
+              profile.businessTypeSlug === 'outro'
+                ? (profile.businessTypeOther ?? 'Outro')
+                : (tplRow?.name ?? tpl?.name ?? profile.businessTypeSlug),
+            audienceName: tplRow?.name ?? null,
+            needsReview: profile.needsReview,
             regulated: tpl?.regulated ?? 'NONE',
           }
         : null,
+      // Público aplicado automaticamente (o cliente não define localização, idade, interesses nem posicionamentos).
+      audience: {
+        automatic: true,
+        location:
+          geoMode === 'COUNTRY'
+            ? 'Angola (todo o país)'
+            : geoMode === 'PROVINCE'
+              ? `Angola — ${profile?.province ?? 'província do negócio'}`
+              : 'Angola — perto do negócio',
+        placements: assets.some((a) => a.type === 'IG_ACCOUNT') ? 'Facebook e Instagram' : 'Facebook',
+      },
+      connections: connections.map((c) => ({ provider: c.provider, displayName: c.displayName })),
       profile: profile
         ? {
             province: profile.province,

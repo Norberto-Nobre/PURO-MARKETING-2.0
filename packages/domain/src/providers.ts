@@ -127,6 +127,7 @@ export function buildAdapterFactory(cfg: AppConfig): AdapterFactory {
         accessToken: cfg.META_SYSTEM_USER_TOKEN,
         appSecret: cfg.FB_APP_SECRET,
       }),
+      { businessId: cfg.META_BUSINESS_MANAGER_ID, initialStatus: cfg.META_CAMPAIGN_DEFAULT_STATUS },
     );
   } else meta = new MetaUnconfiguredAdapter(cfg.meta.missing);
   const others: Record<string, AdPlatformAdapter> = {

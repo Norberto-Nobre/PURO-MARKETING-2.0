@@ -3,12 +3,14 @@ import { ApiTags } from '@nestjs/swagger';
 import type { Response } from 'express';
 import { AppConfig } from '@pm2/config';
 import { PROVIDER_CAPABILITIES, Providers } from '@pm2/contracts';
-import { DomainError, KeyRing, audit, encryptSecret, randomToken, sha256 } from '@pm2/domain';
+import { DomainError, KeyRing, audit, decryptSecret, encryptSecret, randomToken, sha256 } from '@pm2/domain';
 import {
   GraphClient,
   OTHER_PROVIDER_CONFIG,
   buildAuthorizeUrl,
+  demoPagePosts,
   exchangeCode,
+  listPagePosts,
   readClientAuthorization,
 } from '@pm2/integrations';
 import { AuthUser, CurrentOrg, CurrentUser, OrgContext, Public, RequireOrg } from '../../common/context';
@@ -120,7 +122,17 @@ export class IntegrationsController {
   ) {
     if (provider !== 'meta')
       throw new DomainError('PROVIDER_UNAVAILABLE', 'Fornecedor ainda não disponível', 503);
+    const active = await this.db.connectedAccount.findFirst({
+      where: { organizationId: org.id, provider: 'META', status: 'CONNECTED' },
+    });
+    // Em modo real, reautorizar a MESMA conta é permitido; o callback recusa uma conta Facebook diferente.
     if (this.cfg.metaProvider === 'mock') {
+      if (active && active.externalUserId !== 'demo-user')
+        throw new DomainError(
+          'CONNECTION_EXISTS',
+          'Esta organização já tem uma autorização Meta activa. Desligue-a antes de ligar outra conta.',
+          409,
+        );
       // Demonstração: cria activos claramente marcados como DEMO; nenhum acesso real.
       const acc = await this.db.connectedAccount.upsert({
         where: {
@@ -247,6 +259,17 @@ export class IntegrationsController {
         appSecret: this.cfg.FB_APP_SECRET,
       });
       const info = await readClientAuthorization(graph);
+      // Uma autorização activa por plataforma e organização: outra conta Facebook só depois de desligar a actual.
+      // Nada é apagado nem substituído (ligações antigas mantêm-se para auditoria).
+      const other = await this.db.connectedAccount.findFirst({
+        where: {
+          organizationId: st.organizationId,
+          provider: 'META',
+          status: 'CONNECTED',
+          externalUserId: { not: info.userId },
+        },
+      });
+      if (other) return back('erro=ja_existe_ligacao');
       await this.db.$transaction(async (tx) => {
         const acc = await tx.connectedAccount.upsert({
           where: {
@@ -339,6 +362,60 @@ export class IntegrationsController {
       sharedWithBusiness: a.sharedWithBusiness,
       lastVerifiedAt: a.lastVerifiedAt,
     }));
+  }
+
+  /**
+   * Publicações elegíveis de uma Página autorizada desta organização (promover publicação existente).
+   * Só leitura; respeita as permissões concedidas pelo cliente. Sem acesso → available=false com o motivo.
+   */
+  @RequireOrg()
+  @Get('meta/posts')
+  async posts(@CurrentOrg() org: OrgContext, @Query('pageAssetId') pageAssetId?: string) {
+    const page = await this.db.platformAsset.findFirst({
+      where: {
+        organizationId: org.id,
+        provider: 'META',
+        type: 'FB_PAGE',
+        status: 'AUTHORIZED',
+        ...(pageAssetId ? { id: String(pageAssetId).slice(0, 64) } : {}),
+      },
+      include: { connectedAccount: { include: { credential: true } } },
+      orderBy: { createdAt: 'asc' },
+    });
+    if (!page) return { available: false, reason: 'Nenhuma Página autorizada.', items: [] };
+    if (this.cfg.metaProvider === 'mock')
+      return {
+        available: true,
+        demo: true,
+        page: { id: page.id, name: page.name },
+        items: demoPagePosts(page.externalId),
+      };
+    const cred = page.connectedAccount?.credential;
+    if (!cred || !this.ring || !this.cfg.META_GRAPH_API_VERSION)
+      return {
+        available: false,
+        reason: 'Autorização da Página sem token válido: volte a ligar a conta.',
+        items: [],
+      };
+    try {
+      const token = decryptSecret(this.ring, cred.accessTokenEnc, `oauth:${page.connectedAccountId}`);
+      const items = await listPagePosts(
+        {
+          version: this.cfg.META_GRAPH_API_VERSION,
+          appSecret: this.cfg.FB_APP_SECRET,
+          userAccessToken: token,
+        },
+        page.externalId,
+      );
+      return { available: true, page: { id: page.id, name: page.name }, items };
+    } catch {
+      return {
+        available: false,
+        reason:
+          'A Meta não devolveu as publicações (permissão pages_read_engagement em falta ou Página sem acesso).',
+        items: [],
+      };
+    }
   }
 
   /** Desconectar: revoga localmente, apaga token cifrado e marca activos como revogados. */

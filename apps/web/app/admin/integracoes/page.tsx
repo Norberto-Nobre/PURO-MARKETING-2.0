@@ -67,6 +67,33 @@ export default function Integracoes() {
           </Button>
         </CardBody>
       </Card>
+      {data.metaBusiness && (
+        <Card className="mb-6">
+          <CardHeader
+            title="Meta — conta da Puro Marketing (só leitura)"
+            description="Definida por variáveis de ambiente. A Página oficial nunca substitui a Página de um cliente; a conta inicial não limita outras contas."
+          />
+          <CardBody>
+            <dl className="grid gap-3 text-sm sm:grid-cols-2">
+              {[
+                ['Estado inicial dos objectos', data.metaBusiness.defaultStatus],
+                [
+                  'Taxa de recurso AOA/USD',
+                  data.metaBusiness.exchangeRateFallback ?? 'Não configurada (usa só cotações do Financeiro)',
+                ],
+                ['Business Manager', data.metaBusiness.businessManagerId ?? 'Não configurado'],
+                ['Conta de anúncios inicial', data.metaBusiness.initialAdAccountId ?? 'Não configurada'],
+                ['Página oficial Puro Marketing', data.metaBusiness.officialPageId ?? 'Não configurada'],
+              ].map(([k, v]) => (
+                <div key={k} className="rounded-lg border border-slate-200 p-3">
+                  <dt className="text-xs text-slate-500">{k}</dt>
+                  <dd className="font-medium text-slate-800">{v}</dd>
+                </div>
+              ))}
+            </dl>
+          </CardBody>
+        </Card>
+      )}
       <Card className="mb-6">
         <CardHeader title="Flags de ambiente (só leitura)" />
         <CardBody className="flex flex-wrap gap-2 text-sm">

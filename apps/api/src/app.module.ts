@@ -16,6 +16,7 @@ import {
   NotificationsController,
   ReportsController,
 } from './modules/misc/misc.controller';
+import { OnboardingController } from './modules/onboarding/onboarding.controller';
 import { OrgsController } from './modules/orgs/orgs.controller';
 import { ProfileController } from './modules/profile/profile.controller';
 import { WalletController } from './modules/wallet/wallet.controller';
@@ -36,6 +37,7 @@ import { WebhooksController } from './modules/webhooks/webhooks.controller';
     AuthController,
     OrgsController,
     ProfileController,
+    OnboardingController,
     CreativesController,
     CampaignsController,
     WalletController,

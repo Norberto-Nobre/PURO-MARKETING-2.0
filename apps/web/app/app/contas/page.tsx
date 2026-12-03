@@ -29,6 +29,8 @@ const ERR: Record<string, string> = {
   autorizacao_recusada: 'A autorização foi cancelada.',
   troca_codigo: 'Não foi possível concluir a ligação com a Meta.',
   configuracao: 'Configuração do servidor incompleta.',
+  ja_existe_ligacao:
+    'Esta empresa já tem uma conta Facebook ligada. Para usar outra conta, desligue primeiro a actual (nada é apagado).',
 };
 
 function Inner() {
@@ -80,8 +82,9 @@ function Inner() {
         </Alert>
       )}
       <Alert tone="info" className="mb-6">
-        A publicidade é paga a partir de contas publicitárias geridas pela Puro Marketing (uma por
-        anunciante). Aqui autoriza apenas os seus activos: Página, Instagram e WhatsApp.
+        Uma autorização por plataforma para esta empresa; dentro dela pode ter várias Páginas e escolhe qual
+        usar em cada campanha. A publicidade é paga a partir de contas publicitárias geridas pela Puro
+        Marketing. Aqui autoriza apenas os seus activos: Página, Instagram e WhatsApp.
       </Alert>
       <div className="grid gap-4 md:grid-cols-2">
         {data!.map((p) => {

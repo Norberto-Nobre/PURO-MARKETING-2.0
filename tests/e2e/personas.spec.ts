@@ -1,5 +1,14 @@
 import { Page, expect, test } from '@playwright/test';
-import { createInternalUser, db, login, PASSWORD, png1080, totp } from './helpers';
+import {
+  createInternalUser,
+  db,
+  dismissTutorial,
+  expectNoHorizontalScroll,
+  login,
+  PASSWORD,
+  png1080,
+  totp,
+} from './helpers';
 
 /**
  * Auditoria funcional por perfil (pagamentos FAKE, Meta MOCK; nada real):
@@ -8,7 +17,13 @@ import { createInternalUser, db, login, PASSWORD, png1080, totp } from './helper
  */
 const stamp = Date.now();
 
-async function registerClient(page: Page, name: string, company: string, email: string) {
+async function registerClient(
+  page: Page,
+  name: string,
+  company: string,
+  email: string,
+  opts: { keepTutorial?: boolean } = {},
+) {
   await page.goto('/registar');
   await page.getByLabel('O seu nome').fill(name);
   await page.getByLabel('Nome da empresa').fill(company);
@@ -18,6 +33,7 @@ async function registerClient(page: Page, name: string, company: string, email: 
   await page.getByRole('button', { name: 'Criar conta' }).click();
   await expect(page).toHaveURL(/\/app\/perfil/);
   await db.user.update({ where: { email }, data: { emailVerifiedAt: new Date() } });
+  if (!opts.keepTutorial) await dismissTutorial(email);
 }
 
 async function adminLogin(page: Page, email: string, roles: string[]) {
@@ -107,6 +123,10 @@ test.describe.serial('auditoria funcional por perfil', () => {
     await expect(page.getByRole('cell', { name: 'Carregamento' })).toBeVisible();
     // campanha paga com saldo
     await page.goto('/app/campanhas/nova');
+    // Ecrã preparatório: plataforma e Página (pré-seleccionada quando só há uma)
+    await expect(page.getByRole('heading', { name: 'Antes de começar' })).toBeVisible();
+    await expect(page.getByRole('radio', { name: 'Página DEMO' })).toBeChecked();
+    await page.getByRole('button', { name: 'Começar' }).click();
     await page.getByLabel('Nome da campanha').fill('Corte com saldo');
     await page.getByRole('button', { name: 'corte.png' }).click();
     await page.getByLabel('Texto do anúncio').fill('Marque já o seu corte!');
@@ -294,5 +314,98 @@ test.describe.serial('auditoria funcional por perfil', () => {
     expect(api.status()).toBe(403);
     const fin = await page.request.get('/api/admin/finance/ledger');
     expect(fin.status()).toBe(403);
+  });
+});
+
+test.describe.serial('requisitos da reunião', () => {
+  const tut = { email: `tutorial.${stamp}@teste.ao`, company: 'Tutorial E2E' };
+
+  test('tutorial interactivo: destaque, seguinte/anterior, progresso guardado, saltar e repetir no menu Ajuda', async ({
+    page,
+  }) => {
+    await registerClient(page, 'Cliente Tutorial', tut.company, tut.email, { keepTutorial: true });
+    await page.goto('/app');
+    const tour = page.getByRole('dialog', { name: 'O seu perfil' });
+    await expect(tour).toBeVisible();
+    await expect(tour.getByText('Passo 1 de 6')).toBeVisible();
+    await expect(page.locator('aside [data-tour="/app/definicoes"]')).toHaveClass(/tour-highlight/);
+    await tour.getByRole('button', { name: 'Seguinte' }).click();
+    const step2 = page.getByRole('dialog', { name: 'O seu negócio' });
+    await expect(step2.getByText('Passo 2 de 6')).toBeVisible();
+    await expect(page.locator('aside [data-tour="/app/perfil"]')).toHaveClass(/tour-highlight/);
+    await step2.getByRole('button', { name: 'Anterior' }).click();
+    await expect(page.getByRole('dialog', { name: 'O seu perfil' })).toBeVisible();
+    // O progresso é gravado no servidor (PUT /api/onboarding): esperar pela gravação antes de recarregar.
+    const savedNext = page.waitForResponse(
+      (r) => r.url().endsWith('/api/onboarding') && r.request().method() === 'PUT' && r.ok(),
+    );
+    await page
+      .getByRole('dialog', { name: 'O seu perfil' })
+      .getByRole('button', { name: 'Seguinte' })
+      .click();
+    await savedNext;
+    // Progresso guardado no servidor: ao recarregar retoma no passo 2.
+    await expect(page.getByRole('dialog', { name: 'O seu negócio' })).toBeVisible();
+    await page.reload();
+    await expect(page.getByRole('dialog', { name: 'O seu negócio' })).toBeVisible();
+    // Lista de configuração calculada a partir de dados reais.
+    await expect(page.getByRole('list', { name: 'Configuração inicial' })).toBeVisible();
+    // Falha de gravação: o cartão continua aberto e mostra o erro (não fecha sem o servidor confirmar).
+    await page.route('**/api/onboarding', (r) =>
+      r.request().method() === 'PUT' ? r.abort('failed') : r.continue(),
+    );
+    await page.getByRole('button', { name: 'Saltar tutorial' }).click();
+    await expect(page.getByRole('alert').filter({ hasText: 'Não foi possível guardar' })).toBeVisible();
+    await expect(page.getByRole('dialog', { name: 'O seu negócio' })).toBeVisible();
+    await page.unroute('**/api/onboarding');
+    const savedSkip = page.waitForResponse(
+      (r) => r.url().endsWith('/api/onboarding') && r.request().method() === 'PUT' && r.ok(),
+    );
+    await page.getByRole('button', { name: 'Saltar tutorial' }).click();
+    await savedSkip;
+    await expect(page.getByRole('dialog', { name: 'O seu negócio' })).toHaveCount(0);
+    await page.reload();
+    await expect(page.getByRole('heading', { name: 'Dashboard' })).toBeVisible();
+    await expect(page.getByText('Passo 2 de 6')).toHaveCount(0);
+    // Repetir a partir do menu Ajuda
+    await page.getByRole('button', { name: 'Ajuda' }).click();
+    await page.getByRole('button', { name: 'Repetir tutorial' }).click();
+    await expect(page.getByRole('dialog', { name: 'O seu perfil' })).toBeVisible();
+    const u = await db.user.findUniqueOrThrow({ where: { email: tut.email } });
+    const p = await db.onboardingProgress.findFirstOrThrow({ where: { userId: u.id } });
+    expect(p.restartCount).toBe(1);
+    expect(p.dismissedAt).toBeNull();
+    // Telemóvel: cartão visível, destaque no botão do menu, sem scroll horizontal
+    await page.setViewportSize({ width: 360, height: 780 });
+    await expect(page.getByRole('dialog', { name: 'O seu perfil' })).toBeVisible();
+    await expectNoHorizontalScroll(page);
+    await page
+      .getByRole('dialog', { name: 'O seu perfil' })
+      .getByRole('button', { name: 'Fechar tutorial' })
+      .click();
+  });
+
+  test('negócio não registado ("Outro") é associado automaticamente e reutilizado', async ({ page }) => {
+    await login(page, tut.email);
+    await page.goto('/app/perfil');
+    await page.locator('#businessTypeSlug').selectOption('outro');
+    await page.getByLabel('Descreva o seu negócio').fill('Venda de batatas');
+    await page.getByRole('button', { name: 'Guardar perfil' }).click();
+    await expect(page.getByText(/associado ao público «Supermercado»/)).toBeVisible();
+    await page.reload();
+    await expect(page.getByText('Negócio associado automaticamente')).toBeVisible();
+    // Privacidade: a descrição particular só aparece na pesquisa depois de validada por um administrador
+    await page.getByLabel('Pesquisar tipo de negócio').fill('batat');
+    await expect(page.getByRole('button', { name: /Venda de batatas/ })).toHaveCount(0);
+  });
+
+  test('admin: Desempenho dos Públicos e Negócios associados', async ({ page }) => {
+    await adminLogin(page, `publicos.${stamp}@teste.ao`, ['SUPER_ADMIN']);
+    await page.goto('/admin/publicos');
+    await page.getByRole('link', { name: 'Negócios associados' }).click();
+    await expect(page.getByRole('cell', { name: /Venda de batatas/ })).toBeVisible();
+    await page.getByRole('link', { name: 'Desempenho dos Públicos' }).click();
+    await expect(page.getByRole('heading', { name: 'Desempenho dos Públicos' })).toBeVisible();
+    await expect(page.getByText(/Compare apenas públicos com o mesmo objectivo/)).toBeVisible();
   });
 });

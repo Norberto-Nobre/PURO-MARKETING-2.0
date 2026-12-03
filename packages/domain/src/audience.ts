@@ -2,7 +2,9 @@ import { GeoMode, Objective, RegulatedCategory } from '@pm2/contracts';
 
 /**
  * PM Audience Engine — regras determinísticas e versionadas.
- * O cliente escolhe apenas "onde divulgar"; o motor traduz para um payload normalizado por fornecedor.
+ * O cliente não define segmentação (reunião 00:00–03:51): localização, idade e posicionamentos vêm do modelo de
+ * público publicado pelos administradores (Angola, todo o país, por defeito) e do perfil comercial quando o modelo o
+ * exigir. O motor traduz para um payload normalizado por fornecedor.
  * Interesses/localidades externas são resolvidos por API oficial na publicação — nunca IDs inventados aqui.
  */
 export interface TemplateData {
@@ -17,7 +19,7 @@ export interface TemplateData {
 }
 
 export interface AudiencePayload {
-  engineVersion: 1;
+  engineVersion: 2;
   templateSlug: string;
   templateVersionId: string | null;
   objective: Objective;
@@ -37,6 +39,8 @@ export interface AudiencePayload {
   providerRules: Record<string, unknown>;
 }
 
+export const ANGOLA_DEFAULT_GEO_MODE: GeoMode = 'COUNTRY';
+
 const REVIEW: RegulatedCategory[] = [
   'HOUSING',
   'EMPLOYMENT',
@@ -51,17 +55,15 @@ export function buildAudiencePayload(input: {
   template: TemplateData | null;
   templateVersionId: string | null;
   objective: Objective;
-  geoMode?: GeoMode;
-  geoProvince?: string | null;
-  geoRadiusKm?: number | null;
   profile: { province: string; latitude?: number | null; longitude?: number | null };
   businessNeedsReview?: boolean;
 }): AudiencePayload {
   const warnings: string[] = [];
   const t = input.template;
   const regulated = ((t?.regulated as RegulatedCategory) ?? 'NONE') as RegulatedCategory;
-  let mode: GeoMode = input.geoMode ?? t?.geoMode ?? 'PROVINCE';
-  let radiusKm = input.geoRadiusKm ?? t?.geoRadiusKm ?? null;
+  // Sem modelo (ou modelo sem modo): Angola inteira. Nenhum valor do cliente entra aqui.
+  let mode: GeoMode = t?.geoMode ?? ANGOLA_DEFAULT_GEO_MODE;
+  let radiusKm = t?.geoRadiusKm ?? null;
   const hasCoords = input.profile.latitude != null && input.profile.longitude != null;
   if (mode === 'NEARBY' && !hasCoords) {
     warnings.push('Sem coordenadas do negócio: divulgação alargada à província.');
@@ -83,14 +85,14 @@ export function buildAudiencePayload(input: {
   if (t && !t.objectives.includes(input.objective))
     warnings.push('Objectivo fora dos recomendados para este tipo de negócio.');
   const geo: AudiencePayload['geo'] = { mode, country: 'AO' };
-  if (mode === 'PROVINCE') geo.province = input.geoProvince ?? input.profile.province;
+  if (mode === 'PROVINCE') geo.province = input.profile.province;
   if (mode === 'NEARBY') {
     geo.radiusKm = radiusKm ?? 5;
     geo.latitude = Number(input.profile.latitude);
     geo.longitude = Number(input.profile.longitude);
   }
   return {
-    engineVersion: 1,
+    engineVersion: 2,
     templateSlug: t?.slug ?? 'outro',
     templateVersionId: input.templateVersionId,
     objective: input.objective,

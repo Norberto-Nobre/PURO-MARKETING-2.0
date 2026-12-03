@@ -31,8 +31,16 @@ export class MetaAdsAdapter implements AdPlatformAdapter {
 
   constructor(
     private readonly graph: GraphClient,
-    private readonly opts: { businessId?: string } = {},
+    /**
+     * businessId: Business Manager da Puro Marketing (META_BUSINESS_MANAGER_ID) — descoberta das contas próprias e
+     * partilhadas. initialStatus: estado dos objectos criados (META_CAMPAIGN_DEFAULT_STATUS) — só PAUSED.
+     */
+    private readonly opts: { businessId?: string; initialStatus?: 'PAUSED' } = {},
   ) {}
+
+  private get initialStatus(): 'PAUSED' {
+    return this.opts.initialStatus ?? 'PAUSED';
+  }
 
   capabilities(): ProviderCapabilities {
     return META_CAPABILITIES;
@@ -190,7 +198,7 @@ export class MetaAdsAdapter implements AdPlatformAdapter {
         const payload = {
           name: nm('Campanha'),
           objective: spec.objective,
-          status: 'PAUSED',
+          status: this.initialStatus,
           buying_type: 'AUCTION',
           special_ad_categories: specialAdCategories(ctx.regulated),
           // País das categorias especiais (campo special_ad_category_country, doc. oficial da campanha).
@@ -212,7 +220,7 @@ export class MetaAdsAdapter implements AdPlatformAdapter {
         const payload: Record<string, unknown> = {
           name: nm('Conjunto'),
           campaign_id: campaign.externalId,
-          status: 'PAUSED',
+          status: this.initialStatus,
           lifetime_budget: String(ctx.lifetimeBudgetMinor),
           start_time: ctx.startTime.toISOString(),
           end_time: ctx.endTime.toISOString(),
@@ -332,7 +340,7 @@ export class MetaAdsAdapter implements AdPlatformAdapter {
           name: nm('Anúncio'),
           adset_id: adset.externalId,
           creative: { creative_id: creative.externalId },
-          status: 'PAUSED',
+          status: this.initialStatus,
         };
         const r = await this.graph.request('POST', `${act}/ads`, payload);
         return { id: r.id, payload };
@@ -415,12 +423,23 @@ export class MetaAdsAdapter implements AdPlatformAdapter {
   }
 
   async discoverAccounts(): Promise<DiscoveredAdAccount[]> {
-    const edge = this.opts.businessId ? `${this.opts.businessId}/client_ad_accounts` : 'me/adaccounts';
-    const rows = await this.paged(edge, {
+    const params = {
       fields:
         'id,account_id,name,currency,timezone_name,account_status,disable_reason,spend_cap,amount_spent',
       limit: 200,
-    });
+    };
+    // Com o Business Manager: contas próprias + contas partilhadas por clientes (sem duplicados).
+    const edges = this.opts.businessId
+      ? [`${this.opts.businessId}/owned_ad_accounts`, `${this.opts.businessId}/client_ad_accounts`]
+      : ['me/adaccounts'];
+    const seen = new Set<string>();
+    const rows: any[] = [];
+    for (const e of edges)
+      for (const a of await this.paged(e, params))
+        if (!seen.has(a.id)) {
+          seen.add(a.id);
+          rows.push(a);
+        }
     return rows.map((a: any) => ({
       externalId: a.id,
       name: a.name,

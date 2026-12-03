@@ -1,5 +1,14 @@
 import { expect, test } from '@playwright/test';
-import { createInternalUser, db, expectNoHorizontalScroll, login, PASSWORD, png1080, totp } from './helpers';
+import {
+  createInternalUser,
+  db,
+  dismissTutorial,
+  expectNoHorizontalScroll,
+  login,
+  PASSWORD,
+  png1080,
+  totp,
+} from './helpers';
 
 const stamp = Date.now();
 const clientEmail = `cliente.e2e.${stamp}@teste.ao`;
@@ -18,6 +27,7 @@ test.describe.serial('fluxo completo PM2.0 (pagamentos FAKE, Meta MOCK)', () => 
     await page.getByRole('checkbox').check();
     await page.getByRole('button', { name: 'Criar conta' }).click();
     await expect(page).toHaveURL(/\/app\/perfil/);
+    await dismissTutorial(clientEmail);
     await expect(page.getByText('Confirme o seu e-mail')).toBeVisible();
 
     // confirmação de e-mail via caixa de saída de teste (nenhum e-mail real enviado)
@@ -58,7 +68,18 @@ test.describe.serial('fluxo completo PM2.0 (pagamentos FAKE, Meta MOCK)', () => 
     await login(page, clientEmail);
     await expect(page).toHaveURL(/\/app/);
     await page.getByRole('link', { name: 'Criar campanha' }).first().click();
+    // Ecrã preparatório (não é um terceiro passo): plataforma + identidade comercial autorizada
+    await expect(page.getByRole('heading', { name: 'Antes de começar' })).toBeVisible();
+    await expect(page.getByRole('radio', { name: /^Meta/ })).toBeChecked();
+    await page.getByRole('radio', { name: 'Página DEMO' }).check();
+    await page.getByRole('button', { name: 'Começar' }).click();
     await expect(page.getByText('Passo 1 — O teu anúncio')).toBeVisible();
+    // Exactamente dois passos e nenhuma segmentação manual
+    await expect(page.getByRole('list', { name: 'Passos' }).getByText(/^Passo \d/)).toHaveCount(2);
+    await expect(page.getByText('Onde aparecer')).toHaveCount(0);
+    await expect(page.getByText('Onde divulgar')).toHaveCount(0);
+    await expect(page.getByRole('combobox', { name: 'Província' })).toHaveCount(0);
+    await expect(page.getByTestId('auto-audience')).toContainText('Angola (todo o país)');
     await expect(page.getByText('Recomendado', { exact: true })).toBeVisible();
     await page.getByLabel('Nome da campanha').fill('Bolos de aniversário E2E');
     await page.getByRole('button', { name: 'bolo.png' }).click();
@@ -67,7 +88,8 @@ test.describe.serial('fluxo completo PM2.0 (pagamentos FAKE, Meta MOCK)', () => 
     await expect(page.getByText('Rascunho guardado')).toBeVisible();
     await page.getByRole('button', { name: 'Continuar para investimento' }).click();
 
-    await expect(page.getByText('Passo 2 — Investimento e pagamento')).toBeVisible();
+    await expect(page.getByText('Passo 2 — Investimento', { exact: true })).toBeVisible();
+    await expect(page.getByRole('combobox', { name: 'Província' })).toHaveCount(0);
     await page.getByRole('button', { name: '7 dias' }).click();
     await page.getByLabel('Valor diário (Kz)').fill('1355');
     await expect(page.getByText('7 dia(s) ×')).toContainText('9.485 Kz');

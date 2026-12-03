@@ -28,6 +28,9 @@ export default function Perfil() {
   const { me, orgId } = useSession();
   const role = me?.organizations.find((o) => o.id === orgId)?.role;
   const [search, setSearch] = useState('');
+  const savedSearch = useApi<any>(
+    search.trim().length >= 3 ? `/business-types?q=${encodeURIComponent(search.trim())}` : null,
+  );
   const [toast, setToast] = useState<{ m: string; t: 'success' | 'error' } | null>(null);
   const form = useForm<any>({
     resolver: zodResolver(businessProfileSchema) as any,
@@ -70,7 +73,11 @@ export default function Perfil() {
         longitude: v.longitude === '' ? null : v.longitude,
       });
       setToast({
-        m: r.needsReview ? 'Perfil guardado. O tipo "Outro" será revisto pela equipa.' : 'Perfil guardado.',
+        m: r.association
+          ? r.association.templateName && !r.needsReview
+            ? `Perfil guardado. Negócio associado ao público «${r.association.templateName}».`
+            : 'Perfil guardado. A equipa vai confirmar o público mais adequado ao seu negócio.'
+          : 'Perfil guardado.',
         t: 'success',
       });
       reload();
@@ -94,9 +101,23 @@ export default function Perfil() {
         title="Perfil do negócio"
         description="Configure uma vez; usamos estes dados para preparar cada campanha."
       />
-      {data.profile?.needsReview && (
-        <Alert tone="info" className="mb-4">
-          O tipo de negócio indicado está em revisão pela equipa da Puro Marketing.
+      {data.profile?.businessTypeSlug === 'outro' && (
+        <Alert tone="info" className="mb-4" title="Negócio associado automaticamente">
+          {data.profile.suggestedTypeSlug ? (
+            <>
+              «{data.profile.businessTypeOther}» usa o público{' '}
+              <b>
+                {types.data?.items.find((t: any) => t.slug === data.profile.suggestedTypeSlug)?.name ??
+                  data.profile.suggestedTypeSlug}
+              </b>
+              .{' '}
+            </>
+          ) : (
+            <>«{data.profile.businessTypeOther}» ainda não tem um público associado. </>
+          )}
+          {data.profile.needsReview
+            ? 'A equipa da Puro Marketing vai confirmar a associação; as campanhas passam por revisão.'
+            : 'Fica guardado e é reutilizado nas próximas campanhas.'}
         </Alert>
       )}
       {readOnly && (
@@ -163,8 +184,32 @@ export default function Perfil() {
                     <option value="outro">Outro</option>
                   </Select>
                 </Field>
+                {(savedSearch.data?.saved ?? []).length > 0 && (
+                  <div className="space-y-1 text-sm">
+                    <p className="text-xs text-slate-500">Negócios já registados:</p>
+                    <div className="flex flex-wrap gap-2">
+                      {savedSearch.data.saved.map((a: any) => (
+                        <button
+                          key={a.label}
+                          type="button"
+                          className="rounded-full border border-slate-200 px-3 py-1 hover:bg-slate-50"
+                          onClick={() => {
+                            setValue('businessTypeSlug', 'outro');
+                            setValue('businessTypeOther', a.label);
+                          }}
+                        >
+                          {a.label} <span className="text-slate-400">· {a.templateName}</span>
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                )}
                 {slug === 'outro' && (
-                  <Field label="Descreva o seu negócio" htmlFor="businessTypeOther">
+                  <Field
+                    label="Descreva o seu negócio"
+                    htmlFor="businessTypeOther"
+                    hint="Ex.: Venda de batatas. Associamos automaticamente ao público mais próximo e guardamos para as próximas campanhas."
+                  >
                     <Input id="businessTypeOther" {...register('businessTypeOther')} />
                   </Field>
                 )}
@@ -178,7 +223,10 @@ export default function Perfil() {
               </CardBody>
             </Card>
             <Card>
-              <CardHeader title="Localização e horário" />
+              <CardHeader
+                title="Localização comercial e horário"
+                description="Dados do negócio. Os anúncios são mostrados em Angola automaticamente."
+              />
               <CardBody className="space-y-4">
                 <Field label="Província" htmlFor="province" required>
                   <Select id="province" {...register('province')}>

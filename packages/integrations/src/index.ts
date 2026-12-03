@@ -7,3 +7,4 @@ export * from './meta/adapter';
 export * from './meta/oauth';
 export * from './meta/mock';
 export * from './others';
+export * from './meta/posts';

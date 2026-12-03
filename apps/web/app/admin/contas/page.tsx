@@ -63,7 +63,14 @@ export default function Contas() {
         <Table head={['Conta', 'ID externo', 'Moeda/fuso', 'Estado', 'Saúde', 'Anunciante', '']}>
           {accs.data!.map((a) => (
             <tr key={a.id}>
-              <Td className="font-medium">{a.name}</Td>
+              <Td className="font-medium">
+                {a.name}
+                {a.isInitial && (
+                  <Badge tone="blue" className="ml-1">
+                    conta inicial
+                  </Badge>
+                )}
+              </Td>
               <Td>{a.externalId}</Td>
               <Td>
                 {a.currency} · {a.timezone ?? '—'}
