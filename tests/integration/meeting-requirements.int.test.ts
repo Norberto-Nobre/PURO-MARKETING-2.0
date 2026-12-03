@@ -1,7 +1,7 @@
 import { INestApplication } from '@nestjs/common';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { FX_CONFIG_SOURCE, resolveFxQuote, submitCampaign } from '@pm2/domain';
-import { bootApp, makeAdmin, registerAndLogin } from './api-helpers';
+import { bootApp, makeAdmin, PNG_1080, registerAndLogin } from './api-helpers';
 import { draftCampaign, makeOrg, prisma, resetDb, TOTAL_7D } from './helpers';
 
 let app: INestApplication;
@@ -446,8 +446,49 @@ describe('várias empresas por utilizador: dados e contas isolados', () => {
     const camp1 = await u.c.post('/api/campaigns', { name: 'Campanha E1', pageAssetId: page1.id });
     expect(camp1.status).toBeLessThan(300);
 
+    // Carteira (pagamento FAKE), criativo e convite de utilizador na empresa 1.
+    const top = await u.c.post('/api/wallet/topup', {
+      amountMinor: 10_000_00,
+      method: 'REF',
+      idempotencyKey: 'multi-org-topup-1',
+    });
+    expect(top.status).toBeLessThan(300);
+    const cr1 = await u.c.upload('/api/creatives', PNG_1080, 'empresa1.png');
+    expect(cr1.status).toBeLessThan(300);
+    expect(
+      (await u.c.post('/api/memberships/invite', { email: `colega.${Date.now()}@teste.ao`, role: 'ADMIN' }))
+        .status,
+    ).toBeLessThan(300);
+    await prisma.metricsDaily.create({
+      data: {
+        organizationId: org1,
+        campaignId: camp1.body.id,
+        provider: 'META',
+        currency: 'USD',
+        externalObjectId: 'multi-org-ad',
+        date: new Date('2026-11-20'),
+        spendMinor: 500n,
+        impressions: 1000n,
+      },
+    });
+    const rep1 = await u.c.get('/api/reports/summary');
+    expect(JSON.stringify(rep1.body)).toContain('META');
+
     // Empresa 2: começa vazia e independente.
     u.c.orgId = org2;
+    const w2 = await u.c.get('/api/wallet');
+    expect(w2.body).toMatchObject({ availableMinor: 0, reservedMinor: 0, pendingMinor: 0 });
+    const pay2 = (await u.c.get('/api/payments')).body;
+    expect(pay2.items ?? pay2).toEqual([]);
+    const cr2 = await u.c.get('/api/creatives');
+    expect((cr2.body.items ?? cr2.body).map((x: any) => x.id)).not.toContain(cr1.body.id);
+    const mem2 = await u.c.get('/api/memberships');
+    expect(JSON.stringify(mem2.body)).not.toContain('colega.');
+    const rep2 = await u.c.get('/api/reports/summary');
+    expect(JSON.stringify(rep2.body)).not.toContain('META');
+    expect(
+      JSON.stringify((await u.c.get(`/api/reports/summary?campaignId=${camp1.body.id}`)).body),
+    ).not.toContain('META');
     const p2 = await u.c.get('/api/business-profile');
     expect(p2.body.organization.id).toBe(org2);
     expect(p2.body.profile).toBeNull();
