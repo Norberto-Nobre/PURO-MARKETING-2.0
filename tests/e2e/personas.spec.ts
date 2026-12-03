@@ -335,17 +335,26 @@ test.describe.serial('requisitos da reunião', () => {
     await expect(page.locator('aside [data-tour="/app/perfil"]')).toHaveClass(/tour-highlight/);
     await step2.getByRole('button', { name: 'Anterior' }).click();
     await expect(page.getByRole('dialog', { name: 'O seu perfil' })).toBeVisible();
+    // O progresso é gravado no servidor (PUT /api/onboarding): esperar pela gravação antes de recarregar.
+    const savedNext = page.waitForResponse(
+      (r) => r.url().endsWith('/api/onboarding') && r.request().method() === 'PUT' && r.ok(),
+    );
     await page
       .getByRole('dialog', { name: 'O seu perfil' })
       .getByRole('button', { name: 'Seguinte' })
       .click();
+    await savedNext;
     // Progresso guardado no servidor: ao recarregar retoma no passo 2.
     await expect(page.getByRole('dialog', { name: 'O seu negócio' })).toBeVisible();
     await page.reload();
     await expect(page.getByRole('dialog', { name: 'O seu negócio' })).toBeVisible();
     // Lista de configuração calculada a partir de dados reais.
     await expect(page.getByRole('list', { name: 'Configuração inicial' })).toBeVisible();
+    const savedSkip = page.waitForResponse(
+      (r) => r.url().endsWith('/api/onboarding') && r.request().method() === 'PUT' && r.ok(),
+    );
     await page.getByRole('button', { name: 'Saltar tutorial' }).click();
+    await savedSkip;
     await expect(page.getByRole('dialog', { name: 'O seu negócio' })).toHaveCount(0);
     await page.reload();
     await expect(page.getByRole('heading', { name: 'Dashboard' })).toBeVisible();
