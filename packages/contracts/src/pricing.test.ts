@@ -120,3 +120,32 @@ describe('dinheiro', () => {
     expect(convertFromAoa(9123456, 912_345_678)).toBe(9999);
   });
 });
+
+import {
+  aoaMinorToPlatformUnits,
+  platformUnitsToAoaMinor,
+  platformDecimalToUnits,
+  isMetaSupportedCurrency,
+  metaCurrencyOffset,
+} from './index';
+describe('moedas Meta (offsets oficiais)', () => {
+  it('AOA não é suportado; USD offset 100; JPY offset 1', () => {
+    expect(isMetaSupportedCurrency('AOA')).toBe(false);
+    expect(isMetaSupportedCurrency('usd')).toBe(true);
+    expect(metaCurrencyOffset('USD')).toBe(100);
+    expect(metaCurrencyOffset('JPY')).toBe(1);
+  });
+  it('9.485 Kz a 950 Kz/USD → 998 cêntimos (arredonda para baixo)', () => {
+    expect(aoaMinorToPlatformUnits(948500, 950_000_000, 'USD')).toBe(998);
+    expect(aoaMinorToPlatformUnits(948500, 6_100_000, 'JPY')).toBe(1554); // 9485/6.1 = 1554.9 → 1554 ienes
+  });
+  it('gasto 9,98 USD → Kz arredondado para cima; JPY sem casas decimais', () => {
+    expect(platformDecimalToUnits('9.98', 'USD')).toBe(998);
+    expect(platformUnitsToAoaMinor(998, 950_000_000, 'USD')).toBe(948100);
+    expect(platformDecimalToUnits('1554', 'JPY')).toBe(1554);
+    expect(platformUnitsToAoaMinor(1554, 6_100_000, 'JPY')).toBe(947940);
+  });
+  it('montantes grandes sem perda de precisão', () => {
+    expect(aoaMinorToPlatformUnits(5_000_000_000_00, 912_345_678, 'USD')).toBe(548_037_889);
+  });
+});

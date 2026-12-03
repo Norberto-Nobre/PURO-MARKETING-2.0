@@ -22,6 +22,8 @@ model User {
   emailVerifiedAt DateTime? @map("email_verified_at")
   mfaSecretEnc    String?   @map("mfa_secret_enc") @db.Text
   mfaEnabledAt    DateTime? @map("mfa_enabled_at")
+  /// Último passo TOTP aceite (impede reutilizar o mesmo código dentro da janela)
+  mfaLastStep     BigInt?   @map("mfa_last_step")
   failedLogins    Int       @default(0) @map("failed_logins")
   lockedUntil     DateTime? @map("locked_until")
   lastLoginAt     DateTime? @map("last_login_at")
@@ -44,6 +46,7 @@ model Session {
   userId               String    @map("user_id")
   activeOrganizationId String?   @map("active_organization_id")
   mfaVerified          Boolean   @default(false) @map("mfa_verified")
+  mfaVerifiedAt        DateTime? @map("mfa_verified_at")
   ip                   String?   @db.VarChar(64)
   userAgent            String?   @map("user_agent") @db.VarChar(300)
   createdAt            DateTime  @default(now()) @map("created_at")
@@ -407,6 +410,7 @@ model Campaign {
   approvals    Approval[]
 
   @@index([organizationId, status, createdAt])
+  @@index([organizationId, deletedAt, updatedAt])
   @@index([status, submittedAt])
   @@map("campaigns")
 }
@@ -614,6 +618,10 @@ model Reservation {
   taxMinor          BigInt   @map("tax_minor")
   consumedMinor     BigInt   @default(0) @map("consumed_minor")
   releasedMinor     BigInt   @default(0) @map("released_minor")
+  /// Parte do consumido devolvida ao cliente na liquidação final (lançamentos REFUND). Nunca > consumed.
+  refundedMinor     BigInt   @default(0) @map("refunded_minor")
+  /// Política de devoluções em vigor quando o cliente pagou (condições contratadas).
+  refundPolicy      Json?    @map("refund_policy")
   status            String   @default("ACTIVE") @db.VarChar(20) // ACTIVE | CONSUMED | RELEASED | PARTIALLY_RELEASED
   idempotencyKey    String   @unique @map("idempotency_key") @db.VarChar(190)
   createdAt         DateTime @default(now()) @map("created_at")
@@ -622,6 +630,43 @@ model Reservation {
   @@index([organizationId, status])
   @@index([campaignId])
   @@map("reservations")
+}
+
+/// Liquidação final de uma reserva (FIN-3): uma por reserva, idempotente, com o cálculo aplicado.
+model CampaignSettlement {
+  id                             String    @id @default(cuid())
+  organizationId                 String    @map("organization_id")
+  campaignId                     String    @map("campaign_id")
+  reservationId                  String    @unique @map("reservation_id")
+  terminal                       String    @db.VarChar(20) // REJECTED | CANCELLED | COMPLETED
+  technicalFailure               Boolean   @default(false) @map("technical_failure")
+  requiresExternalReconciliation Boolean   @map("requires_external_reconciliation")
+  status                         String    @default("PENDING") @db.VarChar(20) // PENDING | SETTLED
+  settleAfter                    DateTime  @map("settle_after")
+  settlementCase                 String?   @map("settlement_case") @db.VarChar(40)
+  treatment                      String?   @db.VarChar(20)
+  policy                         Json?
+  platformSpendMinor             BigInt?   @map("platform_spend_minor")
+  platformCurrency               String?   @map("platform_currency") @db.VarChar(3)
+  reconciledSpendMinor           BigInt?   @map("reconciled_spend_minor")
+  spendReconciledAt              DateTime? @map("spend_reconciled_at")
+  mediaChargeMinor               BigInt?   @map("media_charge_minor")
+  feeChargeMinor                 BigInt?   @map("fee_charge_minor")
+  taxChargeMinor                 BigInt?   @map("tax_charge_minor")
+  refundMinor                    BigInt?   @map("refund_minor")
+  overspendMinor                 BigInt?   @map("overspend_minor")
+  attempts                       Int       @default(0)
+  lastError                      String?   @map("last_error") @db.VarChar(2000)
+  requestedById                  String?   @map("requested_by_id")
+  reason                         String?   @db.VarChar(500)
+  settledAt                      DateTime? @map("settled_at")
+  createdAt                      DateTime  @default(now()) @map("created_at")
+  updatedAt                      DateTime  @updatedAt @map("updated_at")
+
+  @@index([status, settleAfter])
+  @@index([campaignId])
+  @@index([organizationId, createdAt])
+  @@map("campaign_settlements")
 }
 
 model PaymentIntent {
@@ -656,8 +701,10 @@ model PaymentIntent {
 
   @@unique([organizationId, idempotencyKey])
   @@unique([provider, providerChargeId])
+  @@unique([provider, referenceNumber])
   @@index([status, nextPollAt])
   @@index([organizationId, createdAt])
+  @@index([campaignId])
   @@map("payment_intents")
 }
 
@@ -783,8 +830,9 @@ model Notification {
   readAt         DateTime? @map("read_at")
   createdAt      DateTime  @default(now()) @map("created_at")
 
-  @@index([organizationId, createdAt])
+  @@index([organizationId, audience, createdAt])
   @@index([audience, createdAt])
+  @@index([emailStatus, createdAt])
   @@map("notifications")
 }
 

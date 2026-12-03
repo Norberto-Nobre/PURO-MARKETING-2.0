@@ -14,6 +14,8 @@ import { PrismaService } from './prisma.service';
 import { CSRF_COOKIE, CSRF_HEADER, ORG_HEADER, SESSION_COOKIE } from './tokens';
 
 const SESSION_IDLE_MS = 7 * 24 * 3600_000;
+/** A administração exige nova confirmação MFA após este período (sessões de 30 dias não mantêm o MFA indefinidamente). */
+export const ADMIN_MFA_MAX_AGE_MS = 12 * 3600_000;
 
 /** Autenticação por sessão (cookie httpOnly). Carrega utilizador, papéis internos e permissões. */
 @Injectable()
@@ -58,7 +60,12 @@ export class SessionGuard implements CanActivate {
           internalRoles: s.user.roles.map((r) => r.role.key),
           permissions: [...perms],
         };
-        req.session = { id: s.id, mfaVerified: s.mfaVerified, activeOrganizationId: s.activeOrganizationId };
+        const mfaFresh = !!s.mfaVerifiedAt && now - s.mfaVerifiedAt.getTime() < ADMIN_MFA_MAX_AGE_MS;
+        req.session = {
+          id: s.id,
+          mfaVerified: s.mfaVerified && mfaFresh,
+          activeOrganizationId: s.activeOrganizationId,
+        };
         if (now - s.lastSeenAt.getTime() > 5 * 60_000)
           await this.db.session.update({ where: { id: s.id }, data: { lastSeenAt: new Date() } });
       }
@@ -114,6 +121,12 @@ export class OrgGuard implements CanActivate {
     });
     if (!m || m.status !== 'ACTIVE' || m.organization.deletedAt)
       throw new ForbiddenException({ code: 'NOT_MEMBER', message: 'Sem acesso a esta organização' });
+    // Organização suspensa: acesso apenas de leitura (nenhuma operação que altere estado ou gaste dinheiro).
+    if (m.organization.status === 'SUSPENDED' && !['GET', 'HEAD', 'OPTIONS'].includes(req.method))
+      throw new ForbiddenException({
+        code: 'ORG_SUSPENDED',
+        message: 'Organização suspensa: apenas consulta. Contacte o suporte.',
+      });
     if (!roles.includes(m.role))
       throw new ForbiddenException({ code: 'ROLE', message: 'Permissões insuficientes nesta organização' });
     req.org = { id: orgId, role: m.role as any };

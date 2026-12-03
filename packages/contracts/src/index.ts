@@ -6,3 +6,4 @@ export * from './state-machine';
 export * from './capabilities';
 export * from './catalog';
 export * from './schemas';
+export * from './settlement';

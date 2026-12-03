@@ -151,21 +151,47 @@ describe('RBAC administrativo e MFA', () => {
     expect((await designer.c.get('/api/admin/finance/ledger')).status).toBe(403);
   });
 
-  it('login de admin com MFA exige código', async () => {
-    const a = await makeAdmin(app);
+  it('login de admin com MFA exige código e o mesmo código não pode ser reutilizado (anti-replay)', async () => {
+    const a = await makeAdmin(app); // consumiu o código do passo actual
     const c = await new Client(app).init();
     expect((await c.post('/api/auth/login', { email: a.email, password: 'SenhaForte123' })).body.code).toBe(
       'MFA_REQUIRED',
     );
+    const replay = await c.post('/api/auth/login', {
+      email: a.email,
+      password: 'SenhaForte123',
+      mfaCode: totp(a.secret!),
+    });
+    expect(replay.status).toBe(401);
+    expect(replay.body.code).toBe('MFA_INVALID');
+    const next = totp(a.secret!, Date.now() + 30_000); // passo seguinte (janela ±1)
     expect(
-      (
-        await c.post('/api/auth/login', {
-          email: a.email,
-          password: 'SenhaForte123',
-          mfaCode: totp(a.secret!),
-        })
-      ).status,
+      (await c.post('/api/auth/login', { email: a.email, password: 'SenhaForte123', mfaCode: next })).status,
     ).toBe(200);
+    expect(
+      (await c.post('/api/auth/login', { email: a.email, password: 'SenhaForte123', mfaCode: next })).status,
+    ).toBe(401);
+  });
+
+  it('MFA da administração expira ao fim de 12 h na sessão', async () => {
+    const a = await makeAdmin(app);
+    expect((await a.c.get('/api/admin/dashboard')).status).toBe(200);
+    await prisma.session.updateMany({
+      where: { userId: a.userId },
+      data: { mfaVerifiedAt: new Date(Date.now() - 13 * 3600_000) },
+    });
+    const r = await a.c.get('/api/admin/dashboard');
+    expect(r.status).toBe(403);
+    expect(r.body.code).toBe('MFA_REQUIRED');
+  });
+
+  it('organização suspensa fica só de leitura', async () => {
+    const { c, orgId } = await registerAndLogin(app);
+    await prisma.organization.update({ where: { id: orgId }, data: { status: 'SUSPENDED' } });
+    expect((await c.get('/api/wallet')).status).toBe(200);
+    const w = await c.post('/api/campaigns', { name: 'Não devia' });
+    expect(w.status).toBe(403);
+    expect(w.body.code).toBe('ORG_SUSPENDED');
   });
 });
 
@@ -291,6 +317,19 @@ describe('fluxo do cliente via API: perfil → criativo → 2 passos → pagamen
       (await admin.c.post('/api/admin/accounts/map', { organizationId: orgId, adAccountId: accs.body[0].id }))
         .status,
     ).toBe(200);
+    // A conta mock está em USD (a Meta não suporta AOA): o Financeiro regista a cotação antes da publicação.
+    expect(accs.body[0].currency).toBe('USD');
+    const finFx = await makeAdmin(app, ['FINANCE']);
+    expect(
+      (
+        await finFx.c.post('/api/admin/finance/fx', {
+          currency: 'USD',
+          rate: '950.000000',
+          source: 'BNA (teste)',
+          validHours: 24,
+        })
+      ).status,
+    ).toBe(201);
     const ad = await admin.c.get(`/api/admin/campaigns/${camp.body.id}`);
     expect(ad.body.checks.find((x: any) => x.key === 'reservation').ok).toBe(true);
     const ap = await admin.c.post(`/api/admin/campaigns/${camp.body.id}/approve`, {
@@ -341,5 +380,62 @@ describe('fluxo do cliente via API: perfil → criativo → 2 passos → pagamen
     expect(txt).not.toContain(process.env.AUTH_SECRET!);
     expect(s.body.integrations.APPYPAY.status).toBe('TESTADA_EM_MOCK');
     expect(s.body.integrations.GOOGLE.status).toBe('NAO_DISPONIVEL');
+  });
+});
+
+describe('política de devoluções (FIN-3) configurável pela administração', () => {
+  it('FINANCE lê e altera (com motivo e confirmação, auditado); outros papéis não alteram; cliente sem acesso', async () => {
+    const fin = await makeAdmin(app, ['FINANCE']);
+    const get = await fin.c.get('/api/admin/finance/refund-policy');
+    expect(get.status).toBe(200);
+    expect(get.body.policy).toMatchObject({
+      rejectedBeforeDelivery: 'REFUND_FEE',
+      cancelledAfterStart: 'PROPORTIONAL_FEE',
+      completed: 'CHARGE_FEE',
+      settlementDelayHours: 24,
+    });
+    const policy = { ...get.body.policy, completed: 'PROPORTIONAL_FEE', settlementDelayHours: 48 };
+    expect((await fin.c.post('/api/admin/finance/refund-policy', { policy, reason: 'curto' })).status).toBe(
+      400,
+    );
+    expect(
+      (
+        await fin.c.post('/api/admin/finance/refund-policy', {
+          policy: { ...policy, settlementDelayHours: 0 },
+          reason: 'Prazo inválido',
+          confirm: true,
+        })
+      ).status,
+    ).toBe(400);
+    const ok = await fin.c.post('/api/admin/finance/refund-policy', {
+      policy,
+      reason: 'Decisão comercial de dezembro',
+      confirm: true,
+    });
+    expect(ok.status).toBe(200);
+    expect(ok.body.policy).toMatchObject({ completed: 'PROPORTIONAL_FEE', settlementDelayHours: 48 });
+    const log = await prisma.auditLog.findFirstOrThrow({
+      where: { action: 'finance.refund_policy_updated' },
+    });
+    expect(log.actorUserId).toBe(fin.userId);
+    expect((log.data as any).before.completed).toBe('CHARGE_FEE');
+    expect((log.data as any).after.completed).toBe('PROPORTIONAL_FEE');
+
+    const executive = await makeAdmin(app, ['EXECUTIVE']);
+    expect((await executive.c.get('/api/admin/finance/refund-policy')).status).toBe(200);
+    expect(
+      (
+        await executive.c.post('/api/admin/finance/refund-policy', {
+          policy,
+          reason: 'Tentativa sem permissão',
+          confirm: true,
+        })
+      ).status,
+    ).toBe(403);
+    const client = await registerAndLogin(app);
+    expect((await client.c.get('/api/admin/finance/refund-policy')).status).toBe(403);
+    expect((await fin.c.get('/api/admin/finance/settlements')).status).toBe(200);
+    // Repõe a política proposta para os restantes testes.
+    await prisma.platformSetting.deleteMany({ where: { key: 'refund_policy' } });
   });
 });

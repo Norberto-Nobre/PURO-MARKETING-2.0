@@ -42,11 +42,15 @@ export class FakePaymentProvider implements PaymentProvider {
     }
   }
 
+  /** Os mesmos métodos documentados do cliente real (UMM sem documentação → fora). */
   enabledMethods(): PaymentMethod[] {
-    return ['GPO', 'REF', 'UMM'];
+    return ['GPO', 'REF'];
   }
 
   async createCharge(input: CreateChargeInput): Promise<ChargeResult> {
+    if (input.method === 'REF' && !input.reference)
+      throw new Error('FAKE: REF exige referenceNumber e dueDate');
+    if (input.method === 'GPO' && !input.phoneNumber) throw new Error('FAKE: GPO exige telefone');
     const id = `FAKE-${input.merchantTransactionId}`;
     await this.store.set(id, {
       status: 'PENDING',
@@ -62,16 +66,20 @@ export class FakePaymentProvider implements PaymentProvider {
       amountMinor: input.amountMinor,
       currency: 'AOA',
       reference:
-        input.method === 'REF'
-          ? { entity: '00000', number: '000 000 000', expiresAt: new Date(Date.now() + 48 * 3600_000) }
+        input.method === 'REF' && input.reference
+          ? {
+              entity: '00000',
+              number: input.reference.number,
+              expiresAt: new Date(input.reference.dueDate + '+01:00'),
+            }
           : undefined,
       raw: { fake: true },
       httpStatus: 201,
     };
   }
 
-  async getCharge(ref: { providerChargeId?: string; merchantTransactionId: string }): Promise<ChargeResult> {
-    const id = ref.providerChargeId ?? `FAKE-${ref.merchantTransactionId}`;
+  async getCharge(ref: { providerChargeId: string; merchantTransactionId: string }): Promise<ChargeResult> {
+    const id = ref.providerChargeId;
     const v = await this.store.get(id);
     if (!v)
       return {

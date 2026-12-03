@@ -20,6 +20,7 @@ import {
 } from '@/components/ui';
 import { api, ApiError, useApi } from '@/lib/api';
 import { formatDateTime, formatKz, newIdempotencyKey } from '@/lib/utils';
+import { RefundPolicyCard } from '@/components/admin/refund-policy-card';
 
 export default function Financeiro() {
   const rec = useApi<any>('/admin/finance/reconciliation');
@@ -367,6 +368,7 @@ export default function Financeiro() {
           </CardBody>
         </Card>
       </div>
+      <RefundPolicyCard onToast={(m, t) => setToast({ m, t })} />
       <Toast message={toast?.m ?? null} tone={toast?.t} onClose={() => setToast(null)} />
     </>
   );

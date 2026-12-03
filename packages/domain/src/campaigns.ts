@@ -1,3 +1,4 @@
+import { z } from 'zod';
 import { createHash } from 'crypto';
 import {
   Actor,
@@ -14,12 +15,15 @@ import {
   luandaStartOfDayUtc,
   luandaEndExclusiveUtc,
   QuoteValidationError,
+  todayInLuanda,
 } from '@pm2/contracts';
 import { PrismaClient, Tx, n } from '@pm2/database';
 import { audit, enqueueOutbox, notify } from './audit';
 import { buildAudiencePayload, TemplateData } from './audience';
 import { DomainError, notFound } from './errors';
 import { lockWallet, releaseRemaining, reserve } from './ledger';
+import { openSettlements, pendingSettlementCount, settleWithoutExternal } from './settlement';
+import { getRefundPolicy } from './settings';
 
 export async function transition(
   tx: Tx,
@@ -217,7 +221,12 @@ const submitDraftSchema = campaignDraftSchema.required({
 export function validateForSubmit(d: CampaignDraft): CampaignDraft {
   const r = submitDraftSchema.safeParse(d);
   if (!r.success)
-    throw new DomainError('DRAFT_INCOMPLETE', 'Campanha incompleta', 422, r.error.flatten().fieldErrors);
+    throw new DomainError(
+      'DRAFT_INCOMPLETE',
+      'Campanha incompleta',
+      422,
+      z.flattenError(r.error).fieldErrors,
+    );
   const v = r.data;
   if (!isCompatible(v.provider ?? 'META', v.objective as Objective, v.destination!, v.format!)) {
     throw new DomainError(
@@ -232,6 +241,12 @@ export function validateForSubmit(d: CampaignDraft): CampaignDraft {
     throw new DomainError('DRAFT_INCOMPLETE', 'Indique o WhatsApp do negócio', 422);
   if (v.format === 'EXISTING_POST' ? !v.existingPostId : !v.creativeId)
     throw new DomainError('DRAFT_INCOMPLETE', 'Escolha o criativo ou a publicação', 422);
+  if (v.scheduleMode && v.scheduleMode !== 'AUTO')
+    throw new DomainError(
+      'SCHEDULE_UNAVAILABLE',
+      'Nesta versão apenas o horário automático está disponível',
+      422,
+    );
   if (v.destinationUrl && !/^https:\/\//.test(v.destinationUrl))
     throw new DomainError('DRAFT_INCOMPLETE', 'O website deve usar https://', 422);
   return v;
@@ -372,7 +387,14 @@ export async function submitCampaign(
         where: { campaignId: c.id, invalidatedAt: null },
         data: { invalidatedAt: new Date(), invalidReason: 'Nova versão submetida' },
       });
-      // Liberta reserva de versão anterior (reenvio após alterações).
+      // Reenvio nunca contorna a liquidação: com liquidação pendente (gasto externo por reconciliar) é recusado.
+      if ((await pendingSettlementCount(tx, c.id)) > 0)
+        throw new DomainError(
+          'SETTLEMENT_PENDING',
+          'A liquidação da versão anterior aguarda a reconciliação do gasto externo',
+          409,
+        );
+      // Liberta reserva de versão anterior (reenvio após alterações; nunca publicada: sem gasto externo).
       const oldRes = await tx.reservation.findMany({ where: { campaignId: c.id, status: 'ACTIVE' } });
       for (const r of oldRes)
         await releaseRemaining(tx, {
@@ -543,6 +565,13 @@ export async function approveCampaign(
     if (c.submittedVersionId !== p.versionId)
       throw new DomainError('VERSION_MISMATCH', 'A versão avaliada já não é a versão submetida', 409);
     const v = await tx.campaignVersion.findUniqueOrThrow({ where: { id: p.versionId } });
+    const vd = v.data as CampaignDraft;
+    if (vd.startDate && vd.startDate < todayInLuanda())
+      throw new DomainError(
+        'DATES_EXPIRED',
+        'A data de início já passou. Peça alterações ao cliente para novas datas — as datas nunca são deslocadas sem confirmação.',
+        409,
+      );
     const res = await tx.reservation.findFirst({ where: { campaignVersionId: v.id, status: 'ACTIVE' } });
     if (!res || n(res.amountMinor) - n(res.consumedMinor) - n(res.releasedMinor) < n(v.totalMinor)) {
       throw new DomainError('RESERVATION_MISSING', 'Reserva confirmada não cobre o valor aprovado', 409);
@@ -659,19 +688,18 @@ export async function rejectCampaign(
       reason: p.reason,
       expectFrom: ['AGUARDANDO_APROVACAO'],
     });
-    for (const r of await tx.reservation.findMany({ where: { campaignId: c.id, status: 'ACTIVE' } })) {
-      await releaseRemaining(tx, {
-        reservationId: r.id,
-        key: `release:${r.id}:rejected`,
-        reason: 'campanha rejeitada',
-        createdById: p.adminId,
-      });
-    }
+    // Rejeição antes da publicação: nada chegou à plataforma → liquidação imediata segundo a política.
+    await settleWithoutExternal(tx, {
+      campaignId: c.id,
+      terminal: 'REJECTED',
+      actorId: p.adminId,
+      reason: p.reason,
+    });
     await notify(tx, {
       organizationId: c.organizationId,
       type: 'campaign.rejected',
       title: 'Campanha rejeitada',
-      body: `${p.reason} O montante reservado foi libertado para o seu saldo.`,
+      body: `${p.reason} A devolução segue a política de devoluções e já está no seu saldo.`,
       link: `/app/campanhas/${c.id}`,
     });
     await audit(tx, {
@@ -686,7 +714,15 @@ export async function rejectCampaign(
   });
 }
 
-/** Cancelamento antes da publicação: liberta reservas não consumidas. */
+/**
+ * Cancelamento (FIN-3).
+ *  - Sem objectos externos (nunca chegou à plataforma): liquidação imediata — devolução integral por defeito.
+ *  - Com objectos externos (só administração): os objectos são pausados na plataforma e a liquidação fica
+ *    PENDENTE até à reconciliação do gasto externo (nunca há devolução antes disso). Se já houve veiculação,
+ *    aplica-se a cobrança proporcional da taxa; sem veiculação, devolução integral.
+ *  - `technicalFailure` (só administração): falha técnica da PM2.0 na publicação — exige evidência
+ *    (ERRO_PUBLICACAO ou job de publicação em intervenção/falha).
+ */
 export async function cancelCampaign(
   db: PrismaClient,
   p: {
@@ -695,13 +731,42 @@ export async function cancelCampaign(
     userId: string;
     organizationId?: string;
     reason: string;
+    technicalFailure?: boolean;
+    now?: Date;
   },
+  adapters?: (provider: string) => { pause(objects: any[]): Promise<void> },
 ) {
+  const now = p.now ?? new Date();
+  const c0 = await db.campaign.findFirst({
+    where: { id: p.campaignId, ...(p.organizationId ? { organizationId: p.organizationId } : {}) },
+  });
+  if (!c0) throw notFound('Campanha');
+  if (p.technicalFailure && p.actor !== 'ADMIN')
+    throw new DomainError('FORBIDDEN', 'Só a administração pode registar falha técnica', 403);
+  const objects = await db.externalCampaignObject.findMany({ where: { campaignId: c0.id } });
+  if (objects.length > 0) {
+    if (p.actor !== 'ADMIN')
+      throw new DomainError(
+        'INVALID_STATE',
+        'Campanha já publicada: peça a pausa ou contacte o suporte',
+        409,
+      );
+    if (!adapters)
+      throw new DomainError('PUBLISHED', 'Existem objectos externos: é necessário pausar na plataforma', 409);
+    if (c0.status === 'EM_PUBLICACAO')
+      throw new DomainError('INVALID_STATE', 'Publicação em curso: aguarde ou pause antes de cancelar', 409);
+    // Pausa na plataforma ANTES de mudar o estado interno (sem pausa confirmada, nada muda).
+    await adapters(c0.provider).pause(
+      objects.map((o) => ({
+        objectType: o.objectType,
+        externalId: o.externalId,
+        idempotencyKey: o.idempotencyKey,
+      })),
+    );
+  }
   return db.$transaction(async (tx) => {
-    const c = await tx.campaign.findFirst({
-      where: { id: p.campaignId, ...(p.organizationId ? { organizationId: p.organizationId } : {}) },
-    });
-    if (!c) throw notFound('Campanha');
+    await tx.$queryRaw`SELECT id FROM campaigns WHERE id = ${c0.id} FOR UPDATE`;
+    const c = await tx.campaign.findUniqueOrThrow({ where: { id: c0.id } });
     const allowedClient: CampaignStatus[] = [
       'RASCUNHO',
       'AGUARDANDO_PAGAMENTO',
@@ -715,29 +780,55 @@ export async function cancelCampaign(
         409,
       );
     }
-    const published = await tx.externalCampaignObject.count({ where: { campaignId: c.id } });
-    if (published > 0)
-      throw new DomainError(
-        'PUBLISHED',
-        'Existem objectos externos: pause e reconcilie antes de cancelar',
-        409,
-      );
+    if (p.technicalFailure) {
+      const failedJob = await tx.publicationJob.count({
+        where: { campaignId: c.id, status: { in: ['NEEDS_INTERVENTION', 'FAILED_RETRYABLE'] } },
+      });
+      if (c.status !== 'ERRO_PUBLICACAO' && failedJob === 0)
+        throw new DomainError(
+          'TECHNICAL_FAILURE_UNPROVEN',
+          'Sem registo de falha técnica de publicação para esta campanha',
+          409,
+        );
+    }
     await transition(tx, c.id, 'CANCELADA', p.actor === 'CLIENT' ? 'CLIENT' : 'ADMIN', {
       actorId: p.userId,
       reason: p.reason,
     });
-    for (const r of await tx.reservation.findMany({ where: { campaignId: c.id, status: 'ACTIVE' } })) {
-      await releaseRemaining(tx, {
-        reservationId: r.id,
-        key: `release:${r.id}:cancelled`,
-        reason: 'campanha cancelada',
-        createdById: p.userId,
-      });
-    }
     await tx.publicationJob.updateMany({
       where: { campaignId: c.id, status: { in: ['PENDING', 'FAILED_RETRYABLE', 'NEEDS_INTERVENTION'] } },
       data: { status: 'CANCELLED' },
     });
+    let pendingReconciliation = false;
+    if (objects.length > 0) {
+      const policy = await getRefundPolicy(tx);
+      await openSettlements(tx, {
+        campaignId: c.id,
+        terminal: 'CANCELLED',
+        requiresExternalReconciliation: true,
+        settleAfter: new Date(now.getTime() + policy.settlementDelayHours * 3600_000),
+        technicalFailure: p.technicalFailure,
+        requestedById: p.userId,
+        reason: p.reason,
+      });
+      pendingReconciliation = true;
+      await notify(tx, {
+        organizationId: c.organizationId,
+        type: 'campaign.cancelled',
+        title: 'Campanha cancelada',
+        body: 'A campanha foi pausada na plataforma. A devolução será feita após a reconciliação do gasto.',
+        link: `/app/campanhas/${c.id}`,
+      });
+    } else {
+      await settleWithoutExternal(tx, {
+        campaignId: c.id,
+        terminal: 'CANCELLED',
+        technicalFailure: p.technicalFailure,
+        actorId: p.userId,
+        reason: p.reason,
+        now,
+      });
+    }
     await audit(tx, {
       actorType: p.actor === 'CLIENT' ? 'USER' : 'ADMIN',
       actorUserId: p.userId,
@@ -745,8 +836,9 @@ export async function cancelCampaign(
       action: 'campaign.cancel',
       targetType: 'campaign',
       targetId: c.id,
-      data: { reason: p.reason },
+      data: { reason: p.reason, technicalFailure: !!p.technicalFailure, pendingReconciliation },
     });
+    return { pendingReconciliation };
   });
 }
 

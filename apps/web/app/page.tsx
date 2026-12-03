@@ -48,7 +48,7 @@ export default function Landing() {
             </div>
             <ul className="mt-8 space-y-2 text-sm text-slate-600">
               {[
-                'Pagamento em Kz (Multicaixa Express, referência, Unitel Money — conforme activação)',
+                'Pagamento em Kz por Multicaixa Express ou referência bancária',
                 'Sem palavras-passe das redes sociais: autorização oficial',
                 'Aprovação humana antes de qualquer publicação',
               ].map((t) => (

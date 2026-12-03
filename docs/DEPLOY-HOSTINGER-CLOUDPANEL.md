@@ -1,6 +1,6 @@
 # Implantação — Hostinger VPS KVM 2 · Ubuntu 24.04 · CloudPanel
 
-> Este guia **não foi executado** contra o VPS real (sem autorização para aceder ao servidor, DNS ou produção). Foi ensaiado localmente o equivalente: MySQL 8.0, Redis 7, Node 22, build de produção, migrations, seed, arranque dos 3 processos, health/readiness, backup e restauro isolado. Substitua `DOMINIO`, `SITEUSER` e caminhos pelos valores reais.
+> Este guia **não foi executado** contra o VPS real (sem autorização para aceder ao servidor, DNS ou produção). Foi ensaiado localmente o equivalente (MySQL 8.0, Redis 7, Node 22) e o CI executa toda a bateria em **MySQL 8.0 e 8.4 LTS**: build de produção, migrations, seed, arranque dos 3 processos, health/readiness, backup e restauro isolado. Substitua `DOMINIO`, `SITEUSER` e caminhos pelos valores reais.
 
 ## 0. Verificações prévias (sem alterar nada)
 
@@ -12,6 +12,35 @@ clpctl --version; ls /home   # sites/utilizadores existentes no CloudPanel
 ```
 
 Confirme que o motor é **MySQL 8** (não MariaDB) e que as portas 3000/4000 estão livres (senão escolha outras e ajuste `API_PORT`/`WEB_PORT`, NGINX e `ecosystem.config.cjs`). Não reinstale o CloudPanel nem altere sites existentes.
+
+### Versão do MySQL — recomendado: **MySQL 8.4 LTS** (INF-2)
+
+| Versão             | Estado                                                            | Uso no PM2.0                                          |
+| ------------------ | ----------------------------------------------------------------- | ----------------------------------------------------- |
+| **MySQL 8.4 LTS**  | Suporte de longo prazo (LTS) com correcções de segurança          | **Recomendada para produção**                         |
+| MySQL 8.0          | **Fim de vida desde abril de 2026** (sem correcções de segurança) | Compatível (testada no CI), apenas transitória        |
+| MariaDB (qualquer) | Motor diferente                                                   | **Não suportado** (CHECKs/triggers/JSON não testados) |
+
+- **Compatibilidade garantida pelo CI:** cada commit corre migrações (CHECKs, triggers de imutabilidade do ledger, JSON), testes unitários, de integração e E2E em **MySQL 8.0 e 8.4** (matriz em `.github/workflows/ci.yml`). A aplicação não usa funcionalidades exclusivas de nenhuma das duas versões.
+- **Diferenças do 8.4 relevantes para a instalação** (já verificadas pelo CI):
+  - `mysql_native_password` vem desactivado por omissão: crie o utilizador da aplicação com o plugin por omissão (`caching_sha2_password`), que o Prisma suporta. Não reactive `mysql_native_password`.
+  - `default_authentication_plugin` foi removido (usar `authentication_policy` se for preciso alterar).
+  - `restrict_fk_on_non_standard_key=ON`: todas as chaves estrangeiras do schema referem chaves primárias/únicas — compatível.
+  - O _binary logging_ continua activo por omissão: aplica-se a mesma regra dos triggers (secção 2).
+- **Servidor novo:** escolha MySQL 8.4 na instalação do CloudPanel, **se a sua versão do CloudPanel a oferecer** (confirmar na documentação oficial do CloudPanel qual o `DB_ENGINE` disponível; não assumir). Se só oferecer 8.0, pode instalar com 8.0 e planear a actualização.
+- **Servidor existente com 8.0 e outros sites** — a actualização do motor afecta todos os sites; nunca a fazer sem janela e aprovação. Plano recomendado:
+  1. `mysql --version` e `SELECT VERSION();` (registar a versão actual); inventário das bases de outros sites.
+  2. Backup completo (`scripts/backup.sh` + `mysqldump --all-databases --single-transaction --triggers --routines --events` dos restantes sites) e cópia para fora do VPS.
+  3. Ensaio fora do VPS: restaurar o dump num MySQL 8.4 isolado (ex.: contentor `mysql:8.4`) e correr `RESTORE_DB=pm2_restore_test bash scripts/restore-test.sh <dump>` (migrations, equilíbrio do ledger e triggers) e o `mysqlsh util.checkForServerUpgrade()` sobre a instância 8.0.
+  4. Janela de manutenção: interruptor global de publicação, `pm2 stop pm2-worker pm2-api pm2-web`, actualização 8.0 → 8.4 (actualização directa suportada entre estas versões, seguindo o procedimento oficial do MySQL/CloudPanel), `prisma migrate status`, arranque e `/api/ready`.
+  5. Rollback: restaurar o backup numa instância 8.0 (o _downgrade_ in-place de 8.4 para 8.0 não é suportado).
+- **Verificação após a instalação ou actualização:**
+
+```bash
+mysql -e "SELECT VERSION(); SELECT @@log_bin, @@log_bin_trust_function_creators, @@authentication_policy;"
+cd ~/htdocs/DOMINIO/pm2.0 && set -a && . ~/pm2.env && set +a && npx prisma migrate status --schema packages/database/prisma/schema.prisma
+curl -fsS https://DOMINIO/api/ready
+```
 
 ## 1. Site no CloudPanel e DNS
 
@@ -106,6 +135,19 @@ location / {
 }
 ```
 
+Acrescentar também, antes de `location /api/`, a rota do webhook sem registo de _query string_, para que o token opcional `APPYPAY_WEBHOOK_SECRET` não fique nos logs:
+
+```nginx
+location = /api/webhooks/appypay {
+  access_log off;
+  proxy_pass http://127.0.0.1:4000;
+  proxy_set_header Host $host;
+  proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+  proxy_set_header X-Forwarded-Proto $scheme;
+  proxy_request_buffering off;
+}
+```
+
 Validar: `sudo nginx -t && sudo systemctl reload nginx`; depois:
 
 ```bash
@@ -128,10 +170,10 @@ curl -fsS -X POST https://DOMINIO/api/webhooks/appypay -H 'content-type: applica
 
 ## 7. Recursos do KVM 2, logs e monitorização
 
-- PM2: `api` 600 MB, `worker` 500 MB (1 instância, publicação serializada), `web` 700 MB (`max_memory_restart`). Worker de IA pesado **não** corre localmente.
+- PM2 em **modo fork** (um processo por aplicação): `api` 600 MB, `worker` 500 MB (1 instância, publicação serializada), `web` 700 MB (`max_memory_restart`). Worker de IA pesado **não** corre localmente.
 - Logs: `pm2 install pm2-logrotate && pm2 set pm2-logrotate:max_size 20M && pm2 set pm2-logrotate:retain 14`.
 - Media: `STORAGE_LOCAL_PATH` com `chmod 750`, fora de `htdocs`; limite de upload 100 MB (NGINX 110 MB).
-- Monitorização: `pm2 monit`; _uptime check_ externo a `https://DOMINIO/api/ready` (503 se MySQL/Redis/migrations falharem); alertas da equipa em Admin → Filas e intervenções (jobs em intervenção, pagamentos divergentes, deriva de saldo); vigiar disco (`df -h`) e memória (`free -h`) — alerta a 80 %.
+- Monitorização: `pm2 monit`; _uptime check_ externo a `https://DOMINIO/api/ready` (503 se MySQL/Redis/migrations falharem); alertas da equipa em Admin → Filas e intervenções (jobs em intervenção, pagamentos divergentes, deriva de saldo) e Admin → Financeiro → _Liquidações pendentes_ (devoluções a aguardar a reconciliação do gasto; alerta automático após 5 tentativas falhadas); vigiar disco (`df -h`) e memória (`free -h`) — alerta a 80 %.
 
 ## 8. Backups
 
@@ -162,7 +204,9 @@ O script: verifica branch e alterações locais, `git fetch` + **fast-forward** 
 - [ ] Validação jurídica: termos, privacidade (Lei 22/11, APD), regime da carteira pré-paga, publicidade regulada.
 - [ ] Validação fiscal: IVA/taxas sobre o serviço (`taxBps` real na regra de taxas), faturação certificada AGT (os recibos actuais são internos não fiscais).
 - [ ] Regra de taxas comercial publicada pelo Financeiro (a ilustrativa não existe em produção).
-- [ ] AppyPay: documentação contratual, homologação sandbox (GPO/REF/UMM activados), callback configurado, primeiro pagamento real mínimo.
+- [ ] Política de devoluções (Admin → Financeiro) validada pelo jurídico/comercial e reflectida nos termos; prazo de reporte (`settlementDelayHours`, por omissão 24 h) confirmado.
+- [ ] MySQL **8.4 LTS** no VPS (ou plano datado de actualização a partir de 8.0, que está em fim de vida).
+- [ ] AppyPay: documentação contratual, homologação sandbox (GPO/REF; UMM só quando documentado), callback configurado, primeiro pagamento real mínimo.
 - [ ] Meta: Business Verification, App Review/acesso avançado, System User com contas e activos, `META_GRAPH_API_VERSION` fixada, testes de leitura, ensaio em PAUSED.
 - [ ] Cotação AOA/moeda das contas publicitárias registada (se as contas não forem em AOA) e processo de actualização.
 - [ ] SMTP configurado e testado (`EMAIL_DELIVERY_ENABLED=true`) — verificação de e-mail e recuperação dependem dele.

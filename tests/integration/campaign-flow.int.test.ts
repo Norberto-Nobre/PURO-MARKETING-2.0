@@ -11,7 +11,7 @@ import {
   updateDraft,
   reconcileWallet,
   unbalancedEntries,
-  finalizeCampaign,
+  settleDue,
   pauseCampaign,
 } from '@pm2/domain';
 import { AdPlatformAdapter } from '@pm2/integrations';
@@ -332,6 +332,9 @@ describe('dois passos → pagamento → aprovação → publicação (MySQL + ad
     const end = new Date(camp.endsAt!.getTime() + 3600_000);
     const r = await syncCampaign({ ...deps(mock), now: () => end }, s.campaignId);
     expect(r.status).toBe('CONCLUIDA');
+    // Liquidação só depois do prazo de reporte e de uma leitura final do gasto.
+    expect((await ledgerBalances(prisma, s.org.id)).reserved).toBeGreaterThan(0);
+    await settleDue({ ...deps(mock), now: () => new Date(end.getTime() + 25 * 3600_000) });
     const res = await prisma.reservation.findFirstOrThrow({ where: { campaignId: s.campaignId } });
     expect(Number(res.consumedMinor) + Number(res.releasedMinor)).toBe(TOTAL_7D);
     expect((await ledgerBalances(prisma, s.org.id)).reserved).toBe(0);
@@ -349,8 +352,10 @@ describe('dois passos → pagamento → aprovação → publicação (MySQL + ad
     const mock = new MockMetaAdapter();
     await processPublicationJob(deps(mock), a.jobId);
     mock.status = 'REJECTED';
+    mock.delivered = false;
     expect((await syncCampaign(deps(mock), s.campaignId)).status).toBe('REJEITADA_EXTERNA');
-    expect((await ledgerBalances(prisma, s.org.id)).reserved).toBe(0);
+    await settleDue({ ...deps(mock), now: () => new Date(Date.now() + 25 * 3600_000) });
+    expect(await ledgerBalances(prisma, s.org.id)).toEqual({ available: 2_000_000, reserved: 0 });
 
     const s2 = await submitted();
     await rejectCampaign(prisma, {
@@ -382,7 +387,16 @@ describe('dois passos → pagamento → aprovação → publicação (MySQL + ad
       },
     );
     expect((await prisma.campaign.findUniqueOrThrow({ where: { id: s.campaignId } })).status).toBe('PAUSADA');
-    await finalizeCampaign(prisma, s.campaignId);
+    // Campanha publicada só é cancelada pela administração (pausa na plataforma + liquidação adiada).
+    await expect(
+      cancelCampaign(prisma, {
+        campaignId: s.campaignId,
+        actor: 'CLIENT',
+        userId: s.user.id,
+        organizationId: s.org.id,
+        reason: 'x',
+      }),
+    ).rejects.toMatchObject({ code: 'INVALID_STATE' });
 
     const s2 = await submitted();
     await cancelCampaign(prisma, {

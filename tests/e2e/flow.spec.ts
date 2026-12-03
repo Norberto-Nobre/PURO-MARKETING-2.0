@@ -119,6 +119,13 @@ test.describe.serial('fluxo completo PM2.0 (pagamentos FAKE, Meta MOCK)', () => 
     await page.getByRole('button', { name: 'Guardar' }).click();
     await expect(page.getByText('Mapeamento guardado.')).toBeVisible();
 
+    // A conta Meta está em USD (AOA não é suportado pela Meta): cotação auditada obrigatória antes de publicar.
+    await page.getByRole('link', { name: 'Financeiro' }).click();
+    await page.getByLabel('Taxa', { exact: true }).fill('950.000000');
+    await page.getByLabel('Fonte').fill('BNA — taxa de referência (teste)');
+    await page.getByRole('button', { name: 'Registar cotação' }).click();
+    await expect(page.getByText('Cotação registada.')).toBeVisible();
+
     await page.getByRole('link', { name: 'Fila de campanhas' }).click();
     await page.getByRole('link', { name: 'Avaliar' }).first().click();
     await expect(page.getByText('Reserva confirmada cobre o total')).toBeVisible();

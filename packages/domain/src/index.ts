@@ -9,5 +9,6 @@ export * from './payments';
 export * from './storage';
 export * from './publication';
 export * from './sync';
+export * from './settlement';
 export * from './totp';
 export * from './providers';

@@ -92,23 +92,34 @@ export function CampaignWizard({ campaignId: initialId }: { campaignId?: string 
     setD(existing.data ? { ...base, ...(existing.data.draft ?? {}) } : base);
   }, [opts.data, existing.data, initialId]);
 
-  const flush = useCallback(async () => {
-    const patch = pending.current;
-    pending.current = {};
-    if (!Object.keys(patch).length) return;
-    setSaveState('saving');
-    try {
-      if (!id) {
-        const r = await api.post<{ id: string }>('/campaigns', { ...d, ...patch });
-        setId(r.id);
-        window.history.replaceState(null, '', `/app/campanhas/${r.id}/editar`);
-      } else await api.patch(`/campaigns/${id}`, patch);
-      setSaveState('saved');
-    } catch (e) {
-      setSaveState('error');
-      if (e instanceof ApiError && e.code === 'NOT_EDITABLE') setSubmitErr(e.message);
-    }
-  }, [id, d]);
+  // Guardar automático sequencial: cada gravação espera pela anterior (evita rascunhos duplicados e garante que o
+  // envio usa o rascunho mais recente). O id fica numa ref para não depender do fecho do callback.
+  const idRef = useRef<string | undefined>(initialId);
+  const saving = useRef<Promise<void>>(Promise.resolve());
+  const latestDraft = useRef<Draft>({});
+  latestDraft.current = d;
+  const flush = useCallback((): Promise<void> => {
+    saving.current = saving.current.then(async () => {
+      const patch = pending.current;
+      pending.current = {};
+      if (!Object.keys(patch).length) return;
+      setSaveState('saving');
+      try {
+        if (!idRef.current) {
+          const r = await api.post<{ id: string }>('/campaigns', { ...latestDraft.current, ...patch });
+          idRef.current = r.id;
+          setId(r.id);
+          window.history.replaceState(null, '', `/app/campanhas/${r.id}/editar`);
+        } else await api.patch(`/campaigns/${idRef.current}`, patch);
+        setSaveState('saved');
+      } catch (e) {
+        setSaveState('error');
+        pending.current = { ...patch, ...pending.current }; // volta a tentar na próxima gravação
+        if (e instanceof ApiError && e.code === 'NOT_EDITABLE') setSubmitErr(e.message);
+      }
+    });
+    return saving.current;
+  }, []);
 
   const update = useCallback(
     (patch: Draft) => {
@@ -130,13 +141,12 @@ export function CampaignWizard({ campaignId: initialId }: { campaignId?: string 
     if (!d.dailyMinor || !d.startDate || !d.endDate) return;
     const t = setTimeout(async () => {
       try {
-        setQuote(
-          await api.post('/campaigns/quote', {
-            dailyMinor: d.dailyMinor,
-            startDate: d.startDate,
-            endDate: d.endDate,
-          }),
-        );
+        const q = await api.post('/campaigns/quote', {
+          dailyMinor: d.dailyMinor,
+          startDate: d.startDate,
+          endDate: d.endDate,
+        });
+        setQuote({ ...q, forKey: `${d.dailyMinor}|${d.startDate}|${d.endDate}` });
         setQuoteErr(null);
       } catch (e) {
         setQuote(null);
@@ -146,6 +156,8 @@ export function CampaignWizard({ campaignId: initialId }: { campaignId?: string 
     return () => clearTimeout(t);
   }, [d.dailyMinor, d.startDate, d.endDate]);
 
+  // O orçamento só é válido para os valores exactos que o geraram (evita pagar com um total desactualizado).
+  const quoteFresh = !!quote && quote.forKey === `${d.dailyMinor}|${d.startDate}|${d.endDate}`;
   const meta = opts.data?.providers?.find((p: any) => p.provider === 'META');
   const objCap = meta?.objectives?.find((o: any) => o.objective === d.objective);
   const creative = creatives.data?.find((c) => c.id === d.creativeId);
@@ -209,11 +221,12 @@ export function CampaignWizard({ campaignId: initialId }: { campaignId?: string 
     setSubmitErr(null);
     if (!terms) return setSubmitErr('Confirme os termos e o resumo.');
     if (!quote) return setSubmitErr(quoteErr ?? 'Orçamento indisponível.');
+    if (!quoteFresh) return setSubmitErr('O orçamento está a ser actualizado. Aguarde um instante.');
     if (due > 0 && !d.paymentMethod)
       return setSubmitErr('Escolha o método de pagamento para o valor em falta.');
     if (
       due > 0 &&
-      (d.paymentMethod === 'GPO' || d.paymentMethod === 'UMM') &&
+      d.paymentMethod === 'GPO' &&
       !/^(\+?244[\s-]?)?9\d{8}$/.test((d.phoneNumber ?? '').replace(/\s/g, ''))
     )
       return setSubmitErr('Indique o número de telemóvel para o pagamento.');
@@ -221,7 +234,14 @@ export function CampaignWizard({ campaignId: initialId }: { campaignId?: string 
     try {
       if (timer.current) clearTimeout(timer.current);
       await flush();
-      const r = await api.post(`/campaigns/${id}/submit`, {
+      if (saveState === 'error' || Object.keys(pending.current).length) await flush();
+      if (Object.keys(pending.current).length)
+        throw new ApiError(
+          0,
+          'SAVE_FAILED',
+          'Não foi possível guardar o rascunho. Verifique a ligação e tente de novo.',
+        );
+      const r = await api.post(`/campaigns/${idRef.current}/submit`, {
         acceptTerms: true,
         expectedTotalMinor: quote.totalMinor,
         paymentMethod: due > 0 ? d.paymentMethod : undefined,
@@ -829,14 +849,18 @@ export function CampaignWizard({ campaignId: initialId }: { campaignId?: string 
                     onChange={(e) => update({ scheduleMode: e.target.value })}
                   >
                     <option value="AUTO">Automático (recomendado)</option>
-                    <option value="BUSINESS_HOURS">
-                      Horário comercial (quando suportado pela plataforma)
+                    <option value="BUSINESS_HOURS" disabled>
+                      Horário comercial — ainda indisponível
                     </option>
                     <option value="CUSTOM" disabled>
                       Horário específico — indisponível
                     </option>
                   </Select>
                 </Field>
+                <p className="text-xs text-slate-500">
+                  Nesta versão os anúncios são veiculados no horário automático da plataforma. A programação
+                  por horário comercial será activada após homologação.
+                </p>
               </CardBody>
             </Card>
             <Card>
@@ -965,7 +989,9 @@ export function CampaignWizard({ campaignId: initialId }: { campaignId?: string 
                     </div>
                     <div className="flex justify-between border-t pt-2 text-base font-semibold">
                       <dt>Total</dt>
-                      <dd data-testid="quote-total">{formatKz(quote.totalMinor)}</dd>
+                      <dd data-testid="quote-total" data-fresh={quoteFresh ? 'true' : 'false'}>
+                        {formatKz(quote.totalMinor)}
+                      </dd>
                     </div>
                     <div className="flex justify-between text-slate-500">
                       <dt>Saldo disponível</dt>
@@ -1015,7 +1041,7 @@ export function CampaignWizard({ campaignId: initialId }: { campaignId?: string 
                         Pagamentos indisponíveis de momento. Carregue saldo mais tarde.
                       </Alert>
                     )}
-                    {(d.paymentMethod === 'GPO' || d.paymentMethod === 'UMM') && (
+                    {d.paymentMethod === 'GPO' && (
                       <Field label="Telemóvel do pagador" htmlFor="phone">
                         <Input
                           id="phone"
@@ -1045,7 +1071,15 @@ export function CampaignWizard({ campaignId: initialId }: { campaignId?: string 
                     plataforma antes da veiculação.
                   </span>
                 </label>
-                <Button className="w-full" size="lg" onClick={submit} loading={submitting} disabled={!quote}>
+                {submitErr && <Alert tone="error">{submitErr}</Alert>}
+                <Button
+                  className="w-full"
+                  size="lg"
+                  onClick={submit}
+                  loading={submitting}
+                  disabled={!quoteFresh}
+                  aria-describedby="quote-state"
+                >
                   Pagar e enviar campanha
                 </Button>
                 <Button variant="ghost" className="w-full" onClick={() => setStep(1)}>

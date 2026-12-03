@@ -1,5 +1,38 @@
 # Relatório de testes — PM2.0
 
+## Execução da auditoria (2026-12-02) — estado actual
+
+| Etapa                                                                | Resultado                                                                 |
+| -------------------------------------------------------------------- | ------------------------------------------------------------------------- |
+| `npm audit`                                                          | ✅ **0 vulnerabilidades** (eram 10: 2 críticas, 6 altas)                  |
+| Lint, formato, typecheck, build (pacotes, API, worker, web)          | ✅                                                                        |
+| Unitários (Vitest 4)                                                 | ✅ **109/109** (91 + 18 da política de devoluções)                        |
+| Integração em MySQL real (`pm2_test`)                                | ✅ **63/63** (48 + 15 da política de devoluções)                          |
+| E2E Playwright na stack completa (`flow.spec` 7 + `personas.spec` 7) | ✅ **14/14**, em 2 execuções consecutivas                                 |
+| CI GitHub Actions                                                    | matriz **MySQL 8.0 e 8.4** (ver resultado no fim deste documento)         |
+| Ensaio PM2 em `NODE_ENV=production`                                  | ✅ 3 processos `online` (fork), `/api/ready` → `ready`, `/api/docs` → 404 |
+| Backup e restauro em BD isolada                                      | ✅ (secção histórica abaixo)                                              |
+
+Novos testes desta auditoria:
+
+- **AppyPay:** payloads dos exemplos oficiais (GPO, REF, códigos 100/101), timeout/5xx/409 sem nova cobrança, consulta só por id, webhook forjado com id alheio recusado, REF persistida.
+- **Meta:**
+  - click-to-WhatsApp conforme o guia;
+  - `CREDIT` + `special_ad_category_country`;
+  - vídeo com `image_url`;
+  - moeda AOA recusada;
+  - _offsets_ USD/JPY e paginação de Insights.
+- **Segurança:** rotação real de chaves, formato antigo legível, anti-replay TOTP, MFA da administração expira às 12 h, organização suspensa só em leitura.
+- **Notificações por e-mail:** desligadas por defeito; quando ligadas, envio único e registo de falhas.
+- **Política de devoluções (FIN-3):** rejeição interna e externa antes da veiculação, cancelamento antes da publicação, falha técnica (com e sem evidência), cancelamento depois de iniciar (taxa proporcional), conclusão normal, período terminado sem veiculação; nada devolvido antes do prazo de reporte nem com falha na leitura final do gasto; execuções concorrentes com efeito único; política congelada na reserva; limite `refunded ≤ consumed` na aplicação e na BD; API com permissões e auditoria; E2E do formulário na administração. Unitários com varrimento de invariantes (soma = total contratado, nada negativo, nunca acima do contratado).
+- **Auditoria funcional por perfil (E2E):** cliente novo, com saldo, sem saldo, gestor de tráfego, financeiro, super administrador e utilizador sem permissões.
+
+Defeitos encontrados e corrigidos: ver [AUDIT-REPORT.md](AUDIT-REPORT.md) (42 achados; 38 corrigidos, 4 de severidade baixa aceites).
+
+---
+
+## Histórico — execução inicial (antes da auditoria)
+
 Execução: 2026-12-02, ambiente de desenvolvimento (contentor Ubuntu 24.04, Node 22.23.5, MySQL 8.0.46, Redis 7). Sem segredos reais; pagamentos **FAKE**, Meta **MOCK**. Nenhum pagamento, anúncio ou mensagem real.
 
 ## Resumo
@@ -31,7 +64,7 @@ Execução: 2026-12-02, ambiente de desenvolvimento (contentor Ubuntu 24.04, Nod
 | 6   | AppyPay: webhook repetido/concorrente, valor errado, inválido, fora de ordem, timeout, pendente, confirmado, cancelamento, expiração; mock hermético    | `appypay.test.ts`, `payments.int.test.ts`                                      |
 | 7   | Campanha paga não publica antes da aprovação; admin sem permissão não aprova; nova versão invalida aprovação; falha financeira bloqueia                 | `campaign-flow.int.test.ts`, `api.int.test.ts`                                 |
 | 8   | Meta OAuth (state, URL), activos sem permissão, conta não mapeada, publish paused, falha parcial, retries, sem duplicados                               | `meta.test.ts`, `campaign-flow.int.test.ts`                                    |
-| 9   | Status externo, rejeição, pausa, conclusão, reconciliação de orçamento, métricas idempotentes                                                           | `campaign-flow.int.test.ts`                                                    |
+| 9   | Status externo, rejeição, pausa, conclusão, reconciliação de orçamento e devoluções, métricas idempotentes                                              | `campaign-flow.int.test.ts`, `settlement.int.test.ts`                          |
 | 10  | Botões/fluxos em desktop/mobile, loading/erro/vazio, links                                                                                              | E2E 5/6 (todas as páginas do menu sem erros JS, sem botões sem nome acessível) |
 | 11  | Rate limit (429), segredos não expostos, CSRF, IDOR, uploads inválidos, webhook, logs redigidos                                                         | `api.int.test.ts`, `appypay.test.ts` (sanitize)                                |
 | 12  | Migrations em BD vazia, seed idempotente, build, start, health/readiness, backup/restore em BD de teste                                                 | ver tabela acima                                                               |

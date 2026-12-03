@@ -5,6 +5,8 @@ import {
   IntegrationError,
   PaymentProvider,
   generateMerchantTransactionId,
+  generateReferenceNumber,
+  luandaLocalDateTime,
   maskPhone,
   sanitize,
 } from '@pm2/integrations';
@@ -14,6 +16,12 @@ import { DomainError, notFound } from './errors';
 import { creditTopup } from './ledger';
 
 const TERMINAL_FAIL: PaymentStatus[] = ['FAILED', 'EXPIRED', 'CANCELLED'];
+/** Validade das referências REF que criamos (dueDate enviado à AppyPay). Política PM2.0, configurável aqui. */
+export const REF_VALIDITY_HOURS = 72;
+/** Janela de espera para GPO (confirmação no telemóvel). Política PM2.0; limite real a confirmar na homologação. */
+export const GPO_VALIDITY_MINUTES = 15;
+/** Alerta a equipa quando uma intenção fica sem id de cobrança (timeout na criação) por mais do que isto. */
+const UNKNOWN_ALERT_AFTER_MS = 2 * 3600_000;
 
 export async function createPaymentIntentTx(
   tx: Tx,
@@ -32,7 +40,7 @@ export async function createPaymentIntentTx(
 ): Promise<string> {
   if (!provider.enabledMethods().includes(p.method))
     throw new DomainError('METHOD_DISABLED', `Método ${p.method} não está activado`, 422);
-  if ((p.method === 'GPO' || p.method === 'UMM') && !p.phoneNumber)
+  if (p.method === 'GPO' && !p.phoneNumber)
     throw new DomainError('PHONE_REQUIRED', 'Indique o número de telefone', 422);
   const existing = await tx.paymentIntent.findUnique({
     where: {
@@ -40,6 +48,14 @@ export async function createPaymentIntentTx(
     },
   });
   if (existing) return existing.id;
+  // REF: o número de referência é gerado pelo comerciante (doc. oficial AppyPay) e tem validade definida por nós.
+  const ref =
+    p.method === 'REF'
+      ? {
+          referenceNumber: generateReferenceNumber(),
+          expiresAt: new Date(Date.now() + REF_VALIDITY_HOURS * 3600_000),
+        }
+      : {};
   const intent = await tx.paymentIntent.create({
     data: {
       organizationId: p.organizationId,
@@ -52,6 +68,7 @@ export async function createPaymentIntentTx(
       environment: provider.environment,
       merchantTransactionId: generateMerchantTransactionId(),
       phoneMasked: p.phoneNumber ? maskPhone(p.phoneNumber) : null,
+      ...ref,
       idempotencyKey: p.idempotencyKey,
       createdById: p.userId,
     },
@@ -69,8 +86,9 @@ export async function createPaymentIntentTx(
 }
 
 /**
- * Cria a cobrança no fornecedor (fora de transacção). Em timeout o estado fica UNKNOWN e a reconciliação consulta
- * o fornecedor por merchantTransactionId — nunca se repete a criação às cegas.
+ * Cria a cobrança no fornecedor (fora de transacção). Em timeout/5xx/409 o estado fica UNKNOWN e NUNCA se cria
+ * outra cobrança: a confirmação chega pelo webhook (que traz o id da cobrança) seguido de consulta oficial, ou
+ * por reconciliação manual no portal AppyPay. A consulta por merchantTransactionId não está documentada.
  */
 export async function dispatchCharge(
   db: PrismaClient,
@@ -93,8 +111,12 @@ export async function dispatchCharge(
       amountMinor: n(intent.amountMinor),
       currency: 'AOA',
       method: intent.method as PaymentMethod,
-      description: intent.purpose === 'TOPUP' ? 'PM2.0 carregamento de saldo' : 'PM2.0 campanha publicitaria',
-      phoneNumber,
+      description: intent.purpose === 'TOPUP' ? 'PM2 carregamento de saldo' : 'PM2 campanha publicitaria',
+      phoneNumber: intent.method === 'GPO' ? phoneNumber : undefined,
+      reference:
+        intent.method === 'REF' && intent.referenceNumber && intent.expiresAt
+          ? { number: intent.referenceNumber, dueDate: luandaLocalDateTime(intent.expiresAt) }
+          : undefined,
     });
   } catch (e) {
     error =
@@ -114,6 +136,7 @@ export async function dispatchCharge(
         amountMinor: n(intent.amountMinor),
         method: intent.method,
         phoneNumber,
+        referenceNumber: intent.referenceNumber,
       }) as any,
       error: error?.message,
     },
@@ -139,9 +162,9 @@ export async function dispatchCharge(
       status: TERMINAL_FAIL.includes(status) ? status : status === 'UNKNOWN' ? 'UNKNOWN' : 'PENDING',
       providerChargeId: result!.providerChargeId,
       referenceEntity: result!.reference?.entity,
-      referenceNumber: result!.reference?.number,
+      referenceNumber: result!.reference?.number ?? intent.referenceNumber,
       expiresAt:
-        result!.reference?.expiresAt ?? new Date(now + (intent.method === 'REF' ? 72 : 0.25) * 3600_000),
+        intent.expiresAt ?? result!.reference?.expiresAt ?? new Date(now + GPO_VALIDITY_MINUTES * 60_000),
       nextPollAt: new Date(now + (result!.status === 'SUCCEEDED' ? 1_000 : 20_000)),
     },
   });
@@ -160,16 +183,42 @@ export async function verifyAndSettle(
   intentId: string,
   source: 'WEBHOOK' | 'POLL' | 'RECONCILE' | 'MANUAL',
   actorId?: string,
+  opts: { candidateChargeId?: string } = {},
 ): Promise<ConfirmOutcome> {
   const intent = await db.paymentIntent.findUnique({ where: { id: intentId } });
   if (!intent) throw notFound('Pagamento');
   if (intent.status === 'SUCCEEDED') return 'ALREADY_CONFIRMED';
   if (intent.provider !== provider.name)
     throw new DomainError('PROVIDER_MISMATCH', 'Fornecedor diferente do configurado', 409);
+  // Id a consultar: o guardado na criação; ou, se a criação ficou sem resposta, o id trazido pelo webhook
+  // (não confiável — só serve para a consulta oficial, cujo merchantTransactionId tem de coincidir).
+  const chargeId = intent.providerChargeId ?? opts.candidateChargeId;
+  if (!chargeId) {
+    const stale = Date.now() - intent.createdAt.getTime() > UNKNOWN_ALERT_AFTER_MS;
+    await db.paymentIntent.update({
+      where: { id: intentId },
+      data: {
+        nextPollAt: new Date(Date.now() + 15 * 60_000),
+        ...(stale ? { lastError: 'Sem id da cobrança: aguarda webhook ou reconciliação manual' } : {}),
+      },
+    });
+    if (stale && !intent.lastError?.startsWith('Sem id'))
+      await db.$transaction((tx) =>
+        notify(tx, {
+          audience: 'ADMIN',
+          type: 'admin.payment.no_charge_id',
+          title: 'Pagamento sem confirmação do fornecedor',
+          body: `${intent.merchantTransactionId}: confirmar no portal AppyPay`,
+          link: '/admin/financeiro',
+        }),
+      );
+    return 'UNKNOWN';
+  }
+  const usingCandidate = !intent.providerChargeId;
   let r: ChargeResult;
   try {
     r = await provider.getCharge({
-      providerChargeId: intent.providerChargeId ?? undefined,
+      providerChargeId: chargeId,
       merchantTransactionId: intent.merchantTransactionId,
     });
   } catch (e) {
@@ -201,7 +250,12 @@ export async function verifyAndSettle(
     const cur = await tx.paymentIntent.findUniqueOrThrow({ where: { id: intentId } });
     if (cur.status === 'SUCCEEDED') return 'ALREADY_CONFIRMED' as const;
     const problems: string[] = [];
-    if (r.merchantTransactionId && r.merchantTransactionId !== cur.merchantTransactionId)
+    if (usingCandidate && r.httpStatus === 404) return 'UNKNOWN' as const;
+    if (
+      usingCandidate
+        ? r.merchantTransactionId !== cur.merchantTransactionId
+        : r.merchantTransactionId && r.merchantTransactionId !== cur.merchantTransactionId
+    )
       problems.push('merchantTransactionId diverge');
     if (cur.providerChargeId && r.providerChargeId && r.providerChargeId !== cur.providerChargeId)
       problems.push('ID da cobrança diverge');
@@ -246,17 +300,17 @@ export async function verifyAndSettle(
           status: 'SUCCEEDED',
           confirmedAt: new Date(),
           ledgerEntryId: entry.id,
-          providerChargeId: cur.providerChargeId ?? r.providerChargeId,
+          providerChargeId: cur.providerChargeId ?? chargeId,
           lastError: null,
           nextPollAt: null,
         },
       });
-      const count = await tx.receipt.count();
       await tx.receipt.create({
         data: {
           organizationId: cur.organizationId,
           paymentIntentId: cur.id,
-          number: `PM2-R-${new Date().getUTCFullYear()}-${String(count + 1).padStart(6, '0')}-${cur.id.slice(-4).toUpperCase()}`,
+          // Determinístico e único (1 recibo por intenção): sem corridas entre confirmações concorrentes.
+          number: `PM2-R-${new Date().getUTCFullYear()}-${cur.id.slice(-12).toUpperCase()}`,
           amountMinor: cur.amountMinor,
           data: {
             method: cur.method,
@@ -381,7 +435,9 @@ export async function handleAppyPayWebhook(
     return { status: 'IGNORED' };
   }
   try {
-    const outcome = await verifyAndSettle(db, provider, intent.id, 'WEBHOOK');
+    const outcome = await verifyAndSettle(db, provider, intent.id, 'WEBHOOK', undefined, {
+      candidateChargeId: ids.providerChargeId,
+    });
     await db.webhookEvent.update({
       where: { id: event.id },
       data: {

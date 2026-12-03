@@ -33,23 +33,7 @@ import { AuthUser, CurrentOrg, CurrentUser, OrgContext, RequireOrg } from '../..
 import { PrismaService } from '../../common/prisma.service';
 import { ADAPTERS, PAYMENT_PROVIDER } from '../../common/tokens';
 import { Z } from '../../common/zod.pipe';
-
-export function serializeIntent(i: any) {
-  if (!i) return null;
-  return {
-    id: i.id,
-    status: i.status,
-    method: i.method,
-    amountMinor: n(i.amountMinor),
-    purpose: i.purpose,
-    environment: i.environment,
-    reference: i.referenceNumber ? { entity: i.referenceEntity, number: i.referenceNumber } : null,
-    expiresAt: i.expiresAt,
-    phoneMasked: i.phoneMasked,
-    createdAt: i.createdAt,
-    confirmedAt: i.confirmedAt,
-  };
-}
+import { serializeIntent } from '../../common/serializers';
 
 @ApiTags('campaigns')
 @RequireOrg()

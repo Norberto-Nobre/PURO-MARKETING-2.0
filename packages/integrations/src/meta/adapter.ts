@@ -1,4 +1,9 @@
-import { META_CAPABILITIES, ProviderCapabilities } from '@pm2/contracts';
+import {
+  META_CAPABILITIES,
+  ProviderCapabilities,
+  isMetaSupportedCurrency,
+  platformDecimalToUnits,
+} from '@pm2/contracts';
 import {
   AdPlatformAdapter,
   DiscoveredAdAccount,
@@ -59,6 +64,12 @@ export class MetaAdsAdapter implements AdPlatformAdapter {
       const acc = await this.graph.request('GET', this.act(ctx), {
         fields: 'account_status,currency,disable_reason,funding_source',
       });
+      if (!isMetaSupportedCurrency(String(acc.currency ?? '')))
+        issues.push({
+          code: 'CURRENCY_UNSUPPORTED',
+          message: `Moeda ${acc.currency} não suportada pela Marketing API`,
+          blocking: true,
+        });
       if (acc.account_status !== 1)
         issues.push({
           code: 'ACCOUNT_STATUS',
@@ -182,6 +193,8 @@ export class MetaAdsAdapter implements AdPlatformAdapter {
           status: 'PAUSED',
           buying_type: 'AUCTION',
           special_ad_categories: specialAdCategories(ctx.regulated),
+          // País das categorias especiais (campo special_ad_category_country, doc. oficial da campanha).
+          ...(specialAdCategories(ctx.regulated).length ? { special_ad_category_country: ['AO'] } : {}),
           is_adset_budget_sharing_enabled: false,
         };
         const r = await this.graph.request('POST', `${act}/campaigns`, payload);
@@ -207,7 +220,15 @@ export class MetaAdsAdapter implements AdPlatformAdapter {
           optimization_goal: spec.optimizationGoal,
           bid_strategy: 'LOWEST_COST_WITHOUT_CAP',
           targeting,
-          promoted_object: ctx.pageId ? { page_id: ctx.pageId } : undefined,
+          promoted_object: ctx.pageId
+            ? {
+                page_id: ctx.pageId,
+                // click-to-WhatsApp: page_id obrigatório; whatsapp_phone_number associado (doc. CTWA).
+                ...(spec.destinationType === 'WHATSAPP' && ctx.whatsappNumber
+                  ? { whatsapp_phone_number: ctx.whatsappNumber.replace(/\D/g, '') }
+                  : {}),
+              }
+            : undefined,
         };
         if (spec.destinationType) payload.destination_type = spec.destinationType;
         const r = await this.graph.request('POST', `${act}/adsets`, payload);
@@ -257,10 +278,8 @@ export class MetaAdsAdapter implements AdPlatformAdapter {
                   : undefined,
           }
         : undefined;
-      const link =
-        ctx.destination === 'WHATSAPP'
-          ? `https://api.whatsapp.com/send?phone=${(ctx.whatsappNumber ?? '').replace(/\D/g, '')}`
-          : ctx.destinationUrl;
+      // Link indicado no guia oficial click-to-WhatsApp; o número vem do promoted_object/Página.
+      const link = ctx.destination === 'WHATSAPP' ? 'https://api.whatsapp.com/send' : ctx.destinationUrl;
       const story: Record<string, unknown> = { page_id: ctx.pageId };
       if (ctx.instagramAccountId) story.instagram_user_id = ctx.instagramAccountId;
       if (m.type === 'IMAGE')
@@ -271,13 +290,24 @@ export class MetaAdsAdapter implements AdPlatformAdapter {
           link,
           call_to_action: cta,
         };
-      else
+      else {
+        // O exemplo oficial de video_data inclui a miniatura (image_url) com o video_id. O campo "picture" do
+        // vídeo é usado para a obter — A CONFIRMAR na homologação (docs/HOMOLOGACAO-META.md).
+        const v = await this.graph.request('GET', media.externalId, { fields: 'picture' });
+        if (!v?.picture)
+          throw new IntegrationError(
+            'Meta: miniatura do vídeo ainda indisponível (processamento em curso)',
+            'RETRYABLE',
+            'META',
+          );
         story.video_data = {
           video_id: media.externalId,
+          image_url: v.picture,
           message: ctx.primaryText,
           title: ctx.headline,
           call_to_action: cta,
         };
+      }
       creativeSpec = { object_story_spec: story };
     }
 
@@ -344,22 +374,36 @@ export class MetaAdsAdapter implements AdPlatformAdapter {
     };
   }
 
+  /** Percorre todas as páginas (cursor `paging.cursors.after`) com limite de segurança. */
+  private async paged(path: string, params: Record<string, unknown>, maxPages = 20): Promise<any[]> {
+    const out: any[] = [];
+    let after: string | undefined;
+    for (let i = 0; i < maxPages; i++) {
+      const r = await this.graph.request('GET', path, { ...params, ...(after ? { after } : {}) });
+      out.push(...(r?.data ?? []));
+      after = r?.paging?.next ? r?.paging?.cursors?.after : undefined;
+      if (!after) break;
+    }
+    return out;
+  }
+
   async fetchInsights(objects: ExternalObjectRecord[], since: string, until: string): Promise<InsightRow[]> {
     const camp = objects.find((o) => o.objectType === 'CAMPAIGN');
     if (!camp) return [];
-    const r = await this.graph.request('GET', `${camp.externalId}/insights`, {
+    const rows = await this.paged(`${camp.externalId}/insights`, {
       fields: 'spend,impressions,reach,clicks,actions,account_currency,date_start',
       time_increment: 1,
       time_range: { since, until },
       limit: 100,
     });
-    return (r.data ?? []).map((row: any) => {
+    return rows.map((row: any) => {
       const act = (type: string) => Number(row.actions?.find((a: any) => a.action_type === type)?.value ?? 0);
       return {
         externalObjectId: camp.externalId,
         date: row.date_start,
         currency: row.account_currency,
-        spendMinor: Math.round(Number(row.spend ?? 0) * 100),
+        // spend vem em decimal na moeda da conta; guardado em unidades da API (offset oficial por moeda).
+        spendMinor: platformDecimalToUnits(row.spend ?? 0, String(row.account_currency ?? 'USD')),
         impressions: Number(row.impressions ?? 0),
         reach: Number(row.reach ?? 0),
         clicks: Number(row.clicks ?? 0),
@@ -372,12 +416,12 @@ export class MetaAdsAdapter implements AdPlatformAdapter {
 
   async discoverAccounts(): Promise<DiscoveredAdAccount[]> {
     const edge = this.opts.businessId ? `${this.opts.businessId}/client_ad_accounts` : 'me/adaccounts';
-    const r = await this.graph.request('GET', edge, {
+    const rows = await this.paged(edge, {
       fields:
         'id,account_id,name,currency,timezone_name,account_status,disable_reason,spend_cap,amount_spent',
       limit: 200,
     });
-    return (r.data ?? []).map((a: any) => ({
+    return rows.map((a: any) => ({
       externalId: a.id,
       name: a.name,
       currency: a.currency,
