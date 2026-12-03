@@ -26,3 +26,26 @@ body {
   padding: 0.5rem 1rem;
   border-radius: 0.5rem;
 }
+
+/* Tutorial interactivo: destaque do item do passo actual */
+.tour-highlight {
+  position: relative;
+  outline: 3px solid #f59e0b;
+  outline-offset: 2px;
+  border-radius: 0.5rem;
+  animation: tour-pulse 1.6s ease-in-out infinite;
+}
+@keyframes tour-pulse {
+  0%,
+  100% {
+    outline-color: #f59e0b;
+  }
+  50% {
+    outline-color: #fcd34d;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .tour-highlight {
+    animation: none;
+  }
+}

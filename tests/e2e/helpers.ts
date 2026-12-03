@@ -30,7 +30,27 @@ export async function createInternalUser(email: string, roles: string[]) {
   return u;
 }
 
+/**
+ * Marca o tutorial de primeira utilização como dispensado (via BD de teste) para os fluxos que não o testam.
+ * O próprio tutorial é coberto por um teste dedicado em personas.spec.ts.
+ */
+export async function dismissTutorial(email: string) {
+  const u = await db.user.findUnique({ where: { email }, include: { memberships: true } });
+  for (const m of u?.memberships ?? [])
+    await db.onboardingProgress.upsert({
+      where: { userId_organizationId: { userId: u!.id, organizationId: m.organizationId } },
+      update: { dismissedAt: new Date() },
+      create: {
+        userId: u!.id,
+        organizationId: m.organizationId,
+        completedSteps: [],
+        dismissedAt: new Date(),
+      },
+    });
+}
+
 export async function login(page: Page, email: string, password = PASSWORD) {
+  await dismissTutorial(email);
   await page.goto('/entrar');
   await page.getByLabel('E-mail').fill(email);
   await page.getByLabel('Palavra-passe').fill(password);

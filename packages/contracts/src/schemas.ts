@@ -5,7 +5,6 @@ import {
   CreativeSources,
   Destinations,
   GeoModes,
-  MetaPlacements,
   Objectives,
   PaymentMethods,
   Provinces,
@@ -96,7 +95,11 @@ export const internalRoleAssignSchema = z.object({
 export const campaignStep1Schema = z.object({
   name: z.string().trim().min(2).max(120).optional(),
   provider: z.enum(Providers).default('META'),
-  placements: z.array(z.enum(MetaPlacements)).min(1).max(2).optional(),
+  /**
+   * Ecrã preparatório: identidade comercial (Página) autorizada usada no anúncio. O posicionamento (Facebook/Instagram)
+   * e a localização deixaram de ser escolhidos pelo cliente — são automáticos (reunião 00:00–03:51).
+   */
+  pageAssetId: z.string().max(64).optional().nullable(),
   objective: z.enum(Objectives).optional(),
   format: z.enum(AdFormats).optional(),
   creativeSource: z.enum(CreativeSources).optional(),
@@ -119,9 +122,6 @@ export const campaignStep2Schema = z.object({
   endDate: dateString.optional(),
   scheduleMode: z.enum(ScheduleModes).optional(),
   approvalDelayPolicy: z.enum(ApprovalDelayPolicies).optional(),
-  geoMode: z.enum(GeoModes).optional(),
-  geoProvince: z.enum(Provinces).optional().nullable(),
-  geoRadiusKm: z.number().int().min(1).max(80).optional().nullable(),
   dailyMinor: z.number().int().positive().optional(),
 });
 export type CampaignStep2 = z.infer<typeof campaignStep2Schema>;
@@ -209,11 +209,46 @@ export const audienceTemplateUpsertSchema = z.object({
   objectives: z.array(z.enum(Objectives)).min(1),
   recommendedObjective: z.enum(Objectives),
   intent: z.string().max(300),
-  geoMode: z.enum(GeoModes),
+  /** Por defeito Angola (todo o país). Só administradores com audience.manage podem alterar. */
+  geoMode: z.enum(GeoModes).default('COUNTRY'),
   geoRadiusKm: z.number().int().min(1).max(80).optional().nullable(),
   regulated: z.string().max(40),
   /** Parâmetros técnicos por fornecedor (validados por API antes de publicar; nunca IDs inventados). */
   providerRules: z.record(z.string(), z.unknown()).default({}),
+});
+
+/** Revisão humana de um negócio associado automaticamente (reunião 03:53–05:57). */
+export const businessAssociationReviewSchema = z
+  .object({
+    action: z.enum(['CONFIRM', 'REASSIGN', 'REJECT']),
+    templateSlug: z
+      .string()
+      .trim()
+      .max(80)
+      .regex(/^[a-z0-9-]+$/)
+      .optional(),
+    reason: z.string().trim().min(3).max(500),
+  })
+  .refine((v) => v.action !== 'REASSIGN' || !!v.templateSlug, {
+    message: 'Indique o público de destino',
+    path: ['templateSlug'],
+  });
+
+export const OnboardingSteps = ['profile', 'business', 'social', 'wallet', 'campaign', 'results'] as const;
+export type OnboardingStep = (typeof OnboardingSteps)[number];
+export const onboardingUpdateSchema = z.object({
+  currentStep: z.enum(OnboardingSteps).optional(),
+  completedSteps: z.array(z.enum(OnboardingSteps)).max(OnboardingSteps.length).optional(),
+  dismissed: z.boolean().optional(),
+  completed: z.boolean().optional(),
+});
+
+export const audiencePerformanceQuerySchema = z.object({
+  from: z.string().refine(isValidDateString, 'Data inválida').optional(),
+  to: z.string().refine(isValidDateString, 'Data inválida').optional(),
+  objective: z.enum(Objectives).optional(),
+  provider: z.enum(Providers).optional(),
+  templateSlug: z.string().max(80).optional(),
 });
 
 export const killSwitchSchema = z.object({

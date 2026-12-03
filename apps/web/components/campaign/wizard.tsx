@@ -2,7 +2,17 @@
 import Link from 'next/link';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
-import { Check, CheckCircle2, Clock, Image as ImageIcon, Loader2, Sparkles, Upload } from 'lucide-react';
+import {
+  Check,
+  CheckCircle2,
+  Clock,
+  Link2,
+  Loader2,
+  MapPin,
+  Megaphone,
+  Sparkles,
+  Upload,
+} from 'lucide-react';
 import {
   Alert,
   Badge,
@@ -43,7 +53,8 @@ export function CampaignWizard({ campaignId: initialId }: { campaignId?: string 
   const wallet = useApi<any>('/wallet');
   const existing = useApi<any>(initialId ? `/campaigns/${initialId}` : null);
   const [id, setId] = useState<string | undefined>(initialId);
-  const [step, setStep] = useState<1 | 2>(1);
+  /** 'prep' = ecrã preparatório (plataforma e identidade comercial); depois exactamente dois passos. */
+  const [step, setStep] = useState<'prep' | 1 | 2>('prep');
   const [d, setD] = useState<Draft>({});
   const [saveState, setSaveState] = useState<'idle' | 'saving' | 'saved' | 'error'>('idle');
   const [quote, setQuote] = useState<any>(null);
@@ -65,10 +76,11 @@ export function CampaignWizard({ campaignId: initialId }: { campaignId?: string 
     initialized.current = true;
     const o = opts.data;
     const start = addDays(o.today, 1);
+    const pages = (o.assets ?? []).filter((a: any) => a.type === 'FB_PAGE');
     const base: Draft = {
       name: 'Nova campanha',
       provider: 'META',
-      placements: ['FACEBOOK', 'INSTAGRAM'],
+      pageAssetId: pages.length === 1 ? pages[0].id : undefined,
       objective: o.recommendedObjective,
       creativeSource: 'NEW',
       destination: o.recommendedObjective === 'MESSAGES' ? 'WHATSAPP' : undefined,
@@ -80,16 +92,13 @@ export function CampaignWizard({ campaignId: initialId }: { campaignId?: string 
       endDate: addDays(start, 6),
       scheduleMode: 'AUTO',
       approvalDelayPolicy: 'KEEP_DURATION_WITH_CONFIRMATION',
-      geoMode:
-        o.businessType?.geoMode === 'NEARBY' && o.profile?.hasCoordinates
-          ? 'NEARBY'
-          : o.businessType?.geoMode === 'COUNTRY'
-            ? 'COUNTRY'
-            : 'PROVINCE',
-      geoProvince: o.profile?.province ?? 'Luanda',
       dailyMinor: Math.max(o.limits?.minDailyMinor ?? 100000, 150000),
     };
-    setD(existing.data ? { ...base, ...(existing.data.draft ?? {}) } : base);
+    const merged = existing.data ? { ...base, ...(existing.data.draft ?? {}) } : base;
+    setD(merged);
+    // Rascunho que já tem identidade escolhida (ainda autorizada) começa directamente no passo 1.
+    const saved = existing.data?.draft?.pageAssetId;
+    if (saved && pages.some((p: any) => p.id === saved)) setStep(1);
   }, [opts.data, existing.data, initialId]);
 
   // Guardar automático sequencial: cada gravação espera pela anterior (evita rascunhos duplicados e garante que o
@@ -166,7 +175,15 @@ export function CampaignWizard({ campaignId: initialId }: { campaignId?: string 
   const localMedia = (d.dailyMinor ?? 0) * localDays;
   const available = wallet.data?.availableMinor ?? 0;
   const due = quote ? Math.max(0, quote.totalMinor - available) : 0;
-  const pageAsset = opts.data?.assets?.find((a: any) => a.type === 'FB_PAGE');
+  const pages: any[] = (opts.data?.assets ?? []).filter((a: any) => a.type === 'FB_PAGE');
+  const pageAsset = pages.find((a) => a.id === d.pageAssetId) ?? pages[0];
+  const hasInstagram = (opts.data?.assets ?? []).some((a: any) => a.type === 'IG_ACCOUNT');
+  const posts = useApi<any>(
+    d.creativeSource === 'EXISTING_POST' && d.pageAssetId
+      ? `/integrations/meta/posts?pageAssetId=${encodeURIComponent(d.pageAssetId)}`
+      : null,
+  );
+  const selectedPost = posts.data?.items?.find((p: any) => p.id === d.existingPostId);
 
   useEffect(() => {
     if (d.format !== format && initialized.current && (d.creativeId || d.creativeSource === 'EXISTING_POST'))
@@ -176,7 +193,6 @@ export function CampaignWizard({ campaignId: initialId }: { campaignId?: string 
   function validateStep1(): boolean {
     const e: Record<string, string> = {};
     if (!d.name || d.name.length < 2) e.name = 'Dê um nome à campanha';
-    if (!d.placements?.length) e.placements = 'Escolha pelo menos uma rede';
     if (!d.objective) e.objective = 'Escolha o objectivo';
     if (d.creativeSource === 'NEW' && !d.creativeId) e.creativeId = 'Escolha ou carregue um criativo';
     if (d.creativeSource === 'EXISTING_POST' && !d.existingPostId)
@@ -192,6 +208,16 @@ export function CampaignWizard({ campaignId: initialId }: { campaignId?: string 
       e.destinationUrl = 'Website com https://';
     setErrors(e);
     return Object.keys(e).length === 0;
+  }
+
+  function startCampaign() {
+    if (!d.pageAssetId) {
+      setErrors({ pageAssetId: 'Escolha a Página que vai aparecer no anúncio' });
+      return;
+    }
+    update({ provider: d.provider ?? 'META', pageAssetId: d.pageAssetId });
+    setStep(1);
+    window.scrollTo({ top: 0, behavior: 'smooth' });
   }
 
   async function goStep2() {
@@ -360,28 +386,34 @@ export function CampaignWizard({ campaignId: initialId }: { campaignId?: string 
 
   const objectives: any[] = meta?.objectives ?? [];
   const limits = opts.data.limits;
+  const postSupported = !!objCap?.formats?.includes('EXISTING_POST');
+  const stepNo = step === 'prep' ? 0 : step;
 
   return (
-    <div className="space-y-6">
-      <ol className="flex items-center gap-3 text-sm" aria-label="Passos">
+    <div className="space-y-8">
+      <ol className="flex flex-wrap items-center gap-x-6 gap-y-2 text-sm" aria-label="Passos">
         {[
           { n: 1, t: 'O teu anúncio' },
-          { n: 2, t: 'Investimento e pagamento' },
+          { n: 2, t: 'Investimento' },
         ].map((s) => (
-          <li key={s.n} className="flex items-center gap-2" aria-current={step === s.n ? 'step' : undefined}>
+          <li
+            key={s.n}
+            className="flex items-center gap-2"
+            aria-current={stepNo === s.n ? 'step' : undefined}
+          >
             <span
               className={cn(
-                'flex h-7 w-7 items-center justify-center rounded-full text-xs font-bold',
-                step === s.n
+                'flex h-8 w-8 items-center justify-center rounded-full text-sm font-bold',
+                stepNo === s.n
                   ? 'bg-brand-600 text-white'
-                  : step > s.n
+                  : stepNo > s.n
                     ? 'bg-emerald-500 text-white'
                     : 'bg-slate-200 text-slate-600',
               )}
             >
-              {step > s.n ? <Check className="h-4 w-4" /> : s.n}
+              {stepNo > s.n ? <Check className="h-4 w-4" /> : s.n}
             </span>
-            <span className={cn('font-medium', step === s.n ? 'text-slate-900' : 'text-slate-500')}>
+            <span className={cn('font-medium', stepNo === s.n ? 'text-slate-900' : 'text-slate-500')}>
               Passo {s.n} — {s.t}
             </span>
           </li>
@@ -399,20 +431,116 @@ export function CampaignWizard({ campaignId: initialId }: { campaignId?: string 
 
       {submitErr && <Alert tone="error">{submitErr}</Alert>}
 
+      {step === 'prep' && (
+        <Card className="mx-auto max-w-2xl">
+          <CardHeader
+            title="Antes de começar"
+            description="Escolha onde vai anunciar e com que Página. Depois são só dois passos."
+          />
+          <CardBody className="space-y-8">
+            <fieldset>
+              <legend className="mb-3 text-sm font-semibold text-slate-800">Plataforma</legend>
+              <div className="grid gap-3 sm:grid-cols-2">
+                {opts.data.providers.map((p: any) => (
+                  <label
+                    key={p.provider}
+                    className={cn(
+                      'flex cursor-pointer items-start gap-3 rounded-xl border p-4 text-sm',
+                      d.provider === p.provider ? 'border-brand-500 bg-brand-50' : 'border-slate-200',
+                      !p.enabled && 'cursor-not-allowed opacity-60',
+                    )}
+                  >
+                    <input
+                      type="radio"
+                      name="provider"
+                      className="mt-1"
+                      checked={d.provider === p.provider}
+                      disabled={!p.enabled}
+                      onChange={() => setD((x) => ({ ...x, provider: p.provider }))}
+                    />
+                    <span>
+                      <span className="font-medium">{p.displayName}</span>
+                      {!p.enabled && <span className="block text-xs text-slate-500">Em breve</span>}
+                    </span>
+                  </label>
+                ))}
+              </div>
+            </fieldset>
+            <fieldset>
+              <legend className="mb-3 text-sm font-semibold text-slate-800">
+                Página que aparece no anúncio
+              </legend>
+              {pages.length === 0 ? (
+                <Alert tone="warning" title="Ainda não ligou a sua conta">
+                  Para anunciar, autorize a Página do Facebook do seu negócio (e o Instagram, se tiver).
+                  <div className="mt-3">
+                    <Link
+                      href="/app/contas"
+                      className="inline-flex items-center gap-2 rounded-lg bg-brand-600 px-4 py-2 text-sm font-medium text-white hover:bg-brand-700"
+                    >
+                      <Link2 className="h-4 w-4" /> Vincular conta
+                    </Link>
+                  </div>
+                </Alert>
+              ) : (
+                <div className="space-y-3">
+                  {pages.map((p) => (
+                    <label
+                      key={p.id}
+                      className={cn(
+                        'flex cursor-pointer items-center gap-3 rounded-xl border p-4 text-sm',
+                        d.pageAssetId === p.id ? 'border-brand-500 bg-brand-50' : 'border-slate-200',
+                      )}
+                    >
+                      <input
+                        type="radio"
+                        name="page"
+                        checked={d.pageAssetId === p.id}
+                        onChange={() => {
+                          setD((x) => ({ ...x, pageAssetId: p.id }));
+                          setErrors({});
+                        }}
+                      />
+                      <span className="font-medium">{p.name}</span>
+                    </label>
+                  ))}
+                  <p className="text-xs text-slate-500">
+                    {hasInstagram
+                      ? 'O Instagram ligado a esta conta também é usado automaticamente.'
+                      : 'Sem Instagram ligado: o anúncio aparece só no Facebook.'}{' '}
+                    <Link href="/app/contas" className="text-brand-600 hover:underline">
+                      Gerir contas
+                    </Link>
+                  </p>
+                </div>
+              )}
+              {errors.pageAssetId && (
+                <p className="mt-2 text-xs text-red-600" role="alert">
+                  {errors.pageAssetId}
+                </p>
+              )}
+            </fieldset>
+            <Button className="w-full sm:w-auto" size="lg" onClick={startCampaign} disabled={!pages.length}>
+              Começar
+            </Button>
+          </CardBody>
+        </Card>
+      )}
+
       {step === 1 && (
-        <div className="grid gap-6 lg:grid-cols-[1fr_380px]">
-          <div className="space-y-6">
+        <div className="grid gap-8 lg:grid-cols-[1fr_380px]">
+          <div className="space-y-8">
             <Card>
               <CardHeader
-                title="Plataforma e objectivo"
+                title="O seu negócio e objectivo"
                 description={`Tipo de negócio: ${opts.data.businessType.name}`}
                 action={
                   <Link href="/app/perfil" className="text-sm text-brand-600 hover:underline">
-                    Alterar perfil
+                    Alterar
                   </Link>
                 }
               />
-              <CardBody className="space-y-5">
+              <CardBody className="space-y-6">
                 <Field label="Nome da campanha" htmlFor="name" error={errors.name} required>
                   <Input
                     id="name"
@@ -423,75 +551,15 @@ export function CampaignWizard({ campaignId: initialId }: { campaignId?: string 
                   />
                 </Field>
                 <fieldset>
-                  <legend className="mb-2 text-sm font-medium text-slate-700">Plataforma</legend>
-                  <div className="grid gap-2 sm:grid-cols-2">
-                    {opts.data.providers.map((p: any) => (
-                      <label
-                        key={p.provider}
-                        className={cn(
-                          'flex cursor-pointer items-start gap-3 rounded-lg border p-3 text-sm',
-                          d.provider === p.provider ? 'border-brand-500 bg-brand-50' : 'border-slate-200',
-                          !p.enabled && 'cursor-not-allowed opacity-60',
-                        )}
-                      >
-                        <input
-                          type="radio"
-                          name="provider"
-                          className="mt-1"
-                          checked={d.provider === p.provider}
-                          disabled={!p.enabled}
-                          onChange={() => update({ provider: p.provider })}
-                        />
-                        <span>
-                          <span className="font-medium">{p.displayName}</span>
-                          {!p.enabled && (
-                            <span className="block text-xs text-slate-500">Em breve — {p.notes[0]}</span>
-                          )}
-                        </span>
-                      </label>
-                    ))}
-                  </div>
-                </fieldset>
-                <fieldset>
-                  <legend className="mb-2 text-sm font-medium text-slate-700">Onde aparecer</legend>
-                  <div className="flex flex-wrap gap-3">
-                    {['FACEBOOK', 'INSTAGRAM'].map((pl) => (
-                      <label key={pl} className="flex items-center gap-2 rounded-lg border px-3 py-2 text-sm">
-                        <input
-                          type="checkbox"
-                          checked={d.placements?.includes(pl) ?? false}
-                          onChange={(e) =>
-                            update({
-                              placements: e.target.checked
-                                ? [...(d.placements ?? []), pl]
-                                : (d.placements ?? []).filter((x: string) => x !== pl),
-                            })
-                          }
-                        />
-                        {pl === 'FACEBOOK' ? 'Facebook' : 'Instagram'}
-                      </label>
-                    ))}
-                  </div>
-                  {errors.placements && (
-                    <p className="mt-1 text-xs text-red-600" role="alert">
-                      {errors.placements}
-                    </p>
-                  )}
-                  <p className="mt-1 text-xs text-slate-500">
-                    WhatsApp está disponível como destino de conversas (objectivo &quot;Receber
-                    mensagens&quot;).
-                  </p>
-                </fieldset>
-                <fieldset>
-                  <legend className="mb-2 text-sm font-medium text-slate-700">O que pretende?</legend>
-                  <div className="grid gap-2 sm:grid-cols-2">
+                  <legend className="mb-3 text-sm font-medium text-slate-700">O que pretende?</legend>
+                  <div className="grid gap-3 sm:grid-cols-2">
                     {objectives.map((o: any) => {
                       const rec = o.objective === opts.data.recommendedObjective;
                       return (
                         <label
                           key={o.objective}
                           className={cn(
-                            'flex cursor-pointer items-start gap-3 rounded-lg border p-3 text-sm',
+                            'flex cursor-pointer items-start gap-3 rounded-xl border p-4 text-sm',
                             d.objective === o.objective ? 'border-brand-500 bg-brand-50' : 'border-slate-200',
                           )}
                         >
@@ -510,6 +578,10 @@ export function CampaignWizard({ campaignId: initialId }: { campaignId?: string 
                                     : o.destinations[0] === 'WEBSITE'
                                       ? 'LEARN_MORE'
                                       : d.callToAction,
+                                ...(d.creativeSource === 'EXISTING_POST' &&
+                                !o.formats?.includes('EXISTING_POST')
+                                  ? { creativeSource: 'NEW', existingPostId: null }
+                                  : {}),
                               })
                             }
                           />
@@ -540,13 +612,13 @@ export function CampaignWizard({ campaignId: initialId }: { campaignId?: string 
                 title="Conteúdo"
                 description="O texto é seu: nunca o alteramos sem a sua confirmação."
               />
-              <CardBody className="space-y-5">
+              <CardBody className="space-y-6">
                 <fieldset>
-                  <legend className="mb-2 text-sm font-medium text-slate-700">Criativo</legend>
-                  <div className="grid gap-2 sm:grid-cols-3">
+                  <legend className="mb-3 text-sm font-medium text-slate-700">Criativo</legend>
+                  <div className="grid gap-3 sm:grid-cols-3">
                     <label
                       className={cn(
-                        'flex cursor-pointer items-center gap-2 rounded-lg border p-3 text-sm',
+                        'flex cursor-pointer items-center gap-2 rounded-xl border p-4 text-sm',
                         d.creativeSource === 'NEW' ? 'border-brand-500 bg-brand-50' : 'border-slate-200',
                       )}
                     >
@@ -559,24 +631,109 @@ export function CampaignWizard({ campaignId: initialId }: { campaignId?: string 
                       Novo anúncio
                     </label>
                     <label
-                      className="flex cursor-not-allowed items-center gap-2 rounded-lg border border-slate-200 p-3 text-sm opacity-60"
-                      title="Requer ligação Meta real com permissão de leitura de publicações"
+                      className={cn(
+                        'flex items-center gap-2 rounded-xl border p-4 text-sm',
+                        d.creativeSource === 'EXISTING_POST'
+                          ? 'border-brand-500 bg-brand-50'
+                          : 'border-slate-200',
+                        postSupported ? 'cursor-pointer' : 'cursor-not-allowed opacity-60',
+                      )}
+                      title={postSupported ? undefined : 'Não disponível para este objectivo'}
                     >
-                      <input type="radio" name="src" disabled /> Promover publicação
+                      <input
+                        type="radio"
+                        name="src"
+                        disabled={!postSupported}
+                        checked={d.creativeSource === 'EXISTING_POST'}
+                        onChange={() => update({ creativeSource: 'EXISTING_POST', creativeId: null })}
+                      />{' '}
+                      Publicação existente
                     </label>
                     <label
-                      className="flex cursor-not-allowed items-center gap-2 rounded-lg border border-slate-200 p-3 text-sm opacity-60"
+                      className="flex cursor-not-allowed items-center gap-2 rounded-xl border border-slate-200 p-4 text-sm opacity-60"
                       title="Nenhum fornecedor de IA configurado"
                     >
                       <input type="radio" name="src" disabled /> <Sparkles className="h-4 w-4" /> Assistência
                       IA
                     </label>
                   </div>
-                  <p className="mt-1 text-xs text-slate-500">
-                    Promover publicação existente: indisponível até a ligação Meta real listar publicações
-                    elegíveis. Assistência IA: indisponível (sem fornecedor configurado).
-                  </p>
                 </fieldset>
+                {d.creativeSource === 'EXISTING_POST' && (
+                  <div className="space-y-3">
+                    <p className="text-sm text-slate-600">
+                      Escolha uma publicação da Página <b>{pageAsset?.name}</b>. A publicação original não é
+                      alterada.
+                    </p>
+                    {posts.loading ? (
+                      <LoadingBlock />
+                    ) : !posts.data?.available ? (
+                      <Alert tone="warning">{posts.data?.reason ?? 'Publicações indisponíveis.'}</Alert>
+                    ) : !posts.data.items.length ? (
+                      <p className="rounded-lg border border-dashed p-6 text-center text-sm text-slate-500">
+                        Esta Página ainda não tem publicações.
+                      </p>
+                    ) : (
+                      <ul className="space-y-2" aria-label="Publicações da Página">
+                        {posts.data.items.map((p: any) => (
+                          <li key={p.id}>
+                            <label
+                              className={cn(
+                                'flex items-start gap-3 rounded-xl border p-3 text-sm',
+                                d.existingPostId === p.id
+                                  ? 'border-brand-500 bg-brand-50'
+                                  : 'border-slate-200',
+                                p.eligible ? 'cursor-pointer' : 'cursor-not-allowed opacity-60',
+                              )}
+                            >
+                              <input
+                                type="radio"
+                                name="post"
+                                className="mt-1"
+                                disabled={!p.eligible}
+                                checked={d.existingPostId === p.id}
+                                onChange={() =>
+                                  update({
+                                    existingPostId: p.id,
+                                    format: 'EXISTING_POST',
+                                    primaryText: p.message || 'Publicação existente',
+                                  })
+                                }
+                              />
+                              <span className="min-w-0 flex-1">
+                                <span className="line-clamp-2">{p.message || '(sem texto)'}</span>
+                                <span className="block text-xs text-slate-500">
+                                  {p.createdAt ? formatDate(p.createdAt.slice(0, 10)) : ''}
+                                  {!p.eligible && ' · não elegível para promoção'}
+                                  {p.demo && ' · DEMO'}
+                                </span>
+                              </span>
+                            </label>
+                            {d.existingPostId === p.id && p.message && (
+                              <button
+                                type="button"
+                                className="mt-1 text-xs text-brand-600 hover:underline"
+                                onClick={() =>
+                                  update({
+                                    creativeSource: 'NEW',
+                                    existingPostId: null,
+                                    primaryText: p.message,
+                                  })
+                                }
+                              >
+                                Criar um novo anúncio a partir deste texto
+                              </button>
+                            )}
+                          </li>
+                        ))}
+                      </ul>
+                    )}
+                    {errors.creativeId && (
+                      <p className="text-xs text-red-600" role="alert">
+                        {errors.creativeId}
+                      </p>
+                    )}
+                  </div>
+                )}
                 {d.creativeSource === 'NEW' && (
                   <div>
                     <div className="mb-2 flex items-center justify-between">
@@ -637,48 +794,52 @@ export function CampaignWizard({ campaignId: initialId }: { campaignId?: string 
                     )}
                   </div>
                 )}
-                <Field
-                  label="Texto do anúncio"
-                  htmlFor="primaryText"
-                  error={errors.primaryText}
-                  hint={`${(d.primaryText ?? '').length}/${opts.data.textLimits.primaryText} — recomendado até ${opts.data.textLimits.recommendedPrimary} caracteres`}
-                  required
-                >
-                  <Textarea
-                    id="primaryText"
-                    maxLength={opts.data.textLimits.primaryText}
-                    value={d.primaryText ?? ''}
-                    onChange={(e) => update({ primaryText: e.target.value })}
-                    aria-invalid={!!errors.primaryText}
-                  />
-                </Field>
-                <div className="grid gap-4 sm:grid-cols-2">
-                  <Field
-                    label="Título"
-                    htmlFor="headline"
-                    hint={`Recomendado até ${opts.data.textLimits.recommendedHeadline} caracteres`}
-                  >
-                    <Input
-                      id="headline"
-                      maxLength={255}
-                      value={d.headline ?? ''}
-                      onChange={(e) => update({ headline: e.target.value })}
-                    />
-                  </Field>
-                  <Field label="Botão (chamada para acção)" htmlFor="cta">
-                    <Select
-                      id="cta"
-                      value={d.callToAction ?? ''}
-                      onChange={(e) => update({ callToAction: e.target.value })}
+                {d.creativeSource !== 'EXISTING_POST' && (
+                  <>
+                    <Field
+                      label="Texto do anúncio"
+                      htmlFor="primaryText"
+                      error={errors.primaryText}
+                      hint={`${(d.primaryText ?? '').length}/${opts.data.textLimits.primaryText} — recomendado até ${opts.data.textLimits.recommendedPrimary} caracteres`}
+                      required
                     >
-                      {CTA_OPTIONS.map((c) => (
-                        <option key={c.value} value={c.value}>
-                          {c.label}
-                        </option>
-                      ))}
-                    </Select>
-                  </Field>
-                </div>
+                      <Textarea
+                        id="primaryText"
+                        maxLength={opts.data.textLimits.primaryText}
+                        value={d.primaryText ?? ''}
+                        onChange={(e) => update({ primaryText: e.target.value })}
+                        aria-invalid={!!errors.primaryText}
+                      />
+                    </Field>
+                    <div className="grid gap-4 sm:grid-cols-2">
+                      <Field
+                        label="Título"
+                        htmlFor="headline"
+                        hint={`Recomendado até ${opts.data.textLimits.recommendedHeadline} caracteres`}
+                      >
+                        <Input
+                          id="headline"
+                          maxLength={255}
+                          value={d.headline ?? ''}
+                          onChange={(e) => update({ headline: e.target.value })}
+                        />
+                      </Field>
+                      <Field label="Botão (chamada para acção)" htmlFor="cta">
+                        <Select
+                          id="cta"
+                          value={d.callToAction ?? ''}
+                          onChange={(e) => update({ callToAction: e.target.value })}
+                        >
+                          {CTA_OPTIONS.map((c) => (
+                            <option key={c.value} value={c.value}>
+                              {c.label}
+                            </option>
+                          ))}
+                        </Select>
+                      </Field>
+                    </div>
+                  </>
+                )}
                 <Field label="Destino" htmlFor="destination" error={errors.destination} required>
                   <Select
                     id="destination"
@@ -730,33 +891,42 @@ export function CampaignWizard({ campaignId: initialId }: { campaignId?: string 
             <h2 className="text-sm font-semibold text-slate-700">Pré-visualização</h2>
             <AdPreview
               pageName={pageAsset?.name ?? 'O seu negócio'}
-              text={d.primaryText}
-              headline={d.headline}
+              text={d.creativeSource === 'EXISTING_POST' ? selectedPost?.message : d.primaryText}
+              headline={d.creativeSource === 'EXISTING_POST' ? undefined : d.headline}
               cta={d.callToAction}
-              mediaUrl={creative?.url}
-              mediaType={creative?.type}
-              placement={d.placements?.[0] === 'INSTAGRAM' ? 'INSTAGRAM' : 'FACEBOOK'}
+              mediaUrl={d.creativeSource === 'EXISTING_POST' ? selectedPost?.imageUrl : creative?.url}
+              mediaType={d.creativeSource === 'EXISTING_POST' ? 'IMAGE' : creative?.type}
+              placement="FACEBOOK"
             />
-            {!pageAsset && (
-              <Alert tone="warning">
-                Ainda não autorizou a Página do Facebook.{' '}
-                <Link href="/app/contas" className="underline">
-                  Vincular contas
-                </Link>
-              </Alert>
-            )}
+            <div
+              className="rounded-xl border border-slate-200 bg-white p-4 text-sm"
+              data-testid="auto-audience"
+            >
+              <p className="flex items-center gap-2 font-medium text-slate-800">
+                <MapPin className="h-4 w-4 text-brand-600" /> Público aplicado automaticamente
+              </p>
+              <p className="mt-1 text-slate-600">
+                {opts.data.audience?.location ?? 'Angola (todo o país)'} · {opts.data.audience?.placements}
+              </p>
+              <p className="mt-1 text-xs text-slate-500">
+                Definido pela Puro Marketing com base no seu tipo de negócio.
+              </p>
+            </div>
             <Button className="w-full" size="lg" onClick={goStep2}>
               Continuar para investimento
+            </Button>
+            <Button variant="ghost" className="w-full" onClick={() => setStep('prep')}>
+              Mudar plataforma ou Página
             </Button>
           </aside>
         </div>
       )}
 
       {step === 2 && (
-        <div className="grid gap-6 lg:grid-cols-[1fr_380px]">
-          <div className="space-y-6">
+        <div className="grid gap-8 lg:grid-cols-[1fr_380px]">
+          <div className="space-y-8">
             <Card>
-              <CardHeader title="Quando" description="Datas no fuso de Luanda; dias inclusivos." />
+              <CardHeader title="Quando" description="Datas no fuso de Luanda (dias inclusivos)." />
               <CardBody className="space-y-4">
                 <fieldset className="flex flex-wrap gap-3 text-sm">
                   <legend className="sr-only">Início</legend>
@@ -861,81 +1031,6 @@ export function CampaignWizard({ campaignId: initialId }: { campaignId?: string 
                   Nesta versão os anúncios são veiculados no horário automático da plataforma. A programação
                   por horário comercial será activada após homologação.
                 </p>
-              </CardBody>
-            </Card>
-            <Card>
-              <CardHeader title="Onde divulgar" />
-              <CardBody className="space-y-3 text-sm">
-                <label
-                  className={cn(
-                    'flex items-center gap-2',
-                    !opts.data.profile?.hasCoordinates && 'opacity-60',
-                  )}
-                >
-                  <input
-                    type="radio"
-                    name="geo"
-                    disabled={!opts.data.profile?.hasCoordinates}
-                    checked={d.geoMode === 'NEARBY'}
-                    onChange={() => update({ geoMode: 'NEARBY' })}
-                  />{' '}
-                  Perto do negócio{' '}
-                  {!opts.data.profile?.hasCoordinates && (
-                    <span className="text-xs text-slate-500">(adicione a localização no perfil)</span>
-                  )}
-                </label>
-                <label className="flex items-center gap-2">
-                  <input
-                    type="radio"
-                    name="geo"
-                    checked={d.geoMode === 'PROVINCE'}
-                    onChange={() => update({ geoMode: 'PROVINCE' })}
-                  />{' '}
-                  Província
-                </label>
-                {d.geoMode === 'PROVINCE' && (
-                  <Select
-                    aria-label="Província"
-                    value={d.geoProvince ?? ''}
-                    onChange={(e) => update({ geoProvince: e.target.value })}
-                    className="max-w-xs"
-                  >
-                    {[
-                      'Bengo',
-                      'Benguela',
-                      'Bié',
-                      'Cabinda',
-                      'Cuando',
-                      'Cubango',
-                      'Cuanza Norte',
-                      'Cuanza Sul',
-                      'Cunene',
-                      'Huambo',
-                      'Huíla',
-                      'Icolo e Bengo',
-                      'Luanda',
-                      'Lunda Norte',
-                      'Lunda Sul',
-                      'Malanje',
-                      'Moxico',
-                      'Moxico Leste',
-                      'Namibe',
-                      'Uíge',
-                      'Zaire',
-                    ].map((p) => (
-                      <option key={p}>{p}</option>
-                    ))}
-                  </Select>
-                )}
-                <label className="flex items-center gap-2">
-                  <input
-                    type="radio"
-                    name="geo"
-                    checked={d.geoMode === 'COUNTRY'}
-                    onChange={() => update({ geoMode: 'COUNTRY' })}
-                  />{' '}
-                  Todo o país (Angola)
-                </label>
               </CardBody>
             </Card>
             <Card>
@@ -1090,9 +1185,9 @@ export function CampaignWizard({ campaignId: initialId }: { campaignId?: string 
           </aside>
         </div>
       )}
-      <p className="text-xs text-slate-500">
-        <ImageIcon className="mr-1 inline h-3 w-3" /> Os interesses e públicos técnicos são definidos pela
-        equipa e pelo motor PM Audience Engine com base no seu tipo de negócio.
+      <p className="flex items-center gap-1 text-xs text-slate-500">
+        <Megaphone className="h-3 w-3" /> Depois do pagamento, a campanha é avaliada pela Puro Marketing antes
+        de ser publicada.
       </p>
     </div>
   );

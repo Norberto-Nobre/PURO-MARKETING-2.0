@@ -1,6 +1,26 @@
 # Relatório de testes — PM2.0
 
-## Execução da auditoria (2026-12-02) — estado actual
+## Requisitos da última reunião (2026-12-03) — estado actual
+
+| Etapa                                                       | Resultado                                                                                  |
+| ----------------------------------------------------------- | ------------------------------------------------------------------------------------------ |
+| Lint, formato, typecheck, build (pacotes, API, worker, web) | ✅                                                                                         |
+| Unitários (Vitest 4)                                        | ✅ **136/136** (+27: catálogo/associação, motor de públicos, FX, config Meta, publicações) |
+| Integração em MySQL real (`pm2_test`)                       | ✅ **72/72** (+9 em `meeting-requirements.int.test.ts`)                                    |
+| E2E Playwright (`flow.spec` 7 + `personas.spec` 10)         | ✅ **17/17**                                                                               |
+| CI GitHub Actions                                           | matriz MySQL 8.0 e 8.4 (ver o PR empilhado)                                                |
+
+Novos testes: Angola automática e segmentação do cliente ignorada; associação "Venda de batatas" → Supermercado,
+reutilização por outra empresa, histórico imutável e revisão humana; versionamento (nova versão do modelo não altera
+campanha submetida); Desempenho dos Públicos (agregação, custo por resultado, semanas, exclusão de dados de teste,
+permissões); ecrã preparatório e exactamente dois passos; Página escolhida no rascunho; publicações existentes (só GET,
+DEMO, isolamento entre organizações); uma autorização activa por plataforma (409 sem apagar nada); tutorial
+(auto-início, progresso persistido, saltar, repetir no menu Ajuda, telemóvel); taxa de câmbio de recurso (cotação
+versionada única, auditada, não altera outras moedas); validação das 5 variáveis Meta (ACTIVE recusado).
+
+Defeito real encontrado pelos E2E e corrigido: um rascunho novo com uma só Página saltava o ecrã preparatório.
+
+## Execução da auditoria (2026-12-02)
 
 | Etapa                                                                | Resultado                                                                 |
 | -------------------------------------------------------------------- | ------------------------------------------------------------------------- |

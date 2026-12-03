@@ -14,6 +14,20 @@ import { transition } from './campaigns';
 import { consume } from './ledger';
 import { publicationBlocked } from './settings';
 import { StorageDriver } from './storage';
+import { resolveFxQuote } from './fx';
+
+type AssetRow = { id: string; type: string; externalId: string };
+
+/** Posicionamentos automáticos: Facebook sempre; Instagram apenas com conta IG autorizada. */
+export function autoPlacements(assets: AssetRow[]): string[] {
+  return assets.some((a) => a.type === 'IG_ACCOUNT') ? ['FACEBOOK', 'INSTAGRAM'] : ['FACEBOOK'];
+}
+
+/** Página escolhida pelo cliente (activo autorizado da própria organização) ou a primeira autorizada. */
+export function pickPage(assets: AssetRow[], pageAssetId?: string | null): AssetRow | undefined {
+  const pages = assets.filter((a) => a.type === 'FB_PAGE');
+  return (pageAssetId && pages.find((a) => a.id === pageAssetId)) || pages[0];
+}
 
 export type AdapterFactory = (provider: string) => AdPlatformAdapter;
 const MAX_ATTEMPTS = 5;
@@ -160,10 +174,7 @@ export async function processPublicationJob(
   let budget = n(v.mediaMinor);
   let fxQuoteId: string | undefined;
   if (acc.currency !== 'AOA') {
-    const fx = await d.db.fxQuote.findFirst({
-      where: { currency: acc.currency, validFrom: { lte: now }, validUntil: { gt: now } },
-      orderBy: { validFrom: 'desc' },
-    });
+    const fx = await resolveFxQuote(d.db, acc.currency, now, d.config.META_EXCHANGE_RATE_AOA_PER_USD);
     if (!fx) return intervene(d, jobId, c.id, `Sem cotação AOA/${acc.currency} válida`);
     // Unidades da Marketing API respeitando o offset oficial da moeda (USD: cêntimos; JPY: unidades).
     budget = aoaMinorToPlatformUnits(budget, n(fx.rateScaled), acc.currency);
@@ -197,6 +208,15 @@ export async function processPublicationJob(
   const assets = await d.db.platformAsset.findMany({
     where: { organizationId: c.organizationId, provider: c.provider, status: 'AUTHORIZED' },
   });
+  const chosenPage = (draft as { pageAssetId?: string | null }).pageAssetId;
+  if (chosenPage && !assets.some((a) => a.id === chosenPage && a.type === 'FB_PAGE'))
+    return intervene(
+      d,
+      jobId,
+      c.id,
+      'A Página escolhida pelo cliente já não está autorizada: pedir nova autorização (nunca se usa outra página automaticamente)',
+      true,
+    );
   const creative = draft.creativeId
     ? await d.db.creative.findFirst({ where: { id: draft.creativeId, organizationId: c.organizationId } })
     : null;
@@ -228,14 +248,16 @@ export async function processPublicationJob(
     objective: draft.objective!,
     destination: draft.destination!,
     format: draft.format!,
-    placements: draft.placements ?? ['FACEBOOK'],
+    // Posicionamento automático (o cliente já não escolhe): Instagram só quando há conta IG autorizada.
+    placements: autoPlacements(assets),
     name: draft.name ?? c.name,
     primaryText: draft.primaryText ?? '',
     headline: draft.headline,
     callToAction: draft.callToAction,
     destinationUrl: draft.destinationUrl || undefined,
     whatsappNumber: draft.whatsappNumber || profile?.whatsappNumber || undefined,
-    pageId: assets.find((a) => a.type === 'FB_PAGE')?.externalId,
+    // Identidade escolhida no ecrã preparatório; nunca a página oficial da Puro Marketing (META_PAGE_ID).
+    pageId: pickPage(assets, (draft as any).pageAssetId)?.externalId,
     instagramAccountId: assets.find((a) => a.type === 'IG_ACCOUNT')?.externalId,
     existingPostId: draft.existingPostId ?? undefined,
     media: creative

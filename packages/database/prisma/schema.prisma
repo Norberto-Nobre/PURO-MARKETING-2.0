@@ -174,29 +174,31 @@ model Invitation {
 }
 
 model BusinessProfile {
-  id                String   @id @default(cuid())
-  organizationId    String   @unique @map("organization_id")
-  tradeName         String   @map("trade_name") @db.VarChar(160)
-  legalName         String?  @map("legal_name") @db.VarChar(200)
-  nif               String?  @db.VarChar(20)
-  email             String?  @db.VarChar(190)
-  phone             String?  @db.VarChar(30)
-  businessTypeSlug  String   @map("business_type_slug") @db.VarChar(80)
-  businessTypeOther String?  @map("business_type_other") @db.VarChar(160)
-  suggestedTypeSlug String?  @map("suggested_type_slug") @db.VarChar(80)
-  needsReview       Boolean  @default(false) @map("needs_review")
-  province          String   @db.VarChar(60)
-  municipality      String?  @db.VarChar(120)
-  address           String?  @db.VarChar(300)
-  latitude          Decimal? @db.Decimal(9, 6)
-  longitude         Decimal? @db.Decimal(9, 6)
-  website           String?  @db.VarChar(300)
-  whatsappNumber    String?  @map("whatsapp_number") @db.VarChar(30)
-  whatsappVerified  Boolean  @default(false) @map("whatsapp_verified")
-  language          String   @default("pt-AO") @db.VarChar(10)
-  openingHours      String?  @map("opening_hours") @db.VarChar(500)
-  createdAt         DateTime @default(now()) @map("created_at")
-  updatedAt         DateTime @updatedAt @map("updated_at")
+  id                    String   @id @default(cuid())
+  organizationId        String   @unique @map("organization_id")
+  tradeName             String   @map("trade_name") @db.VarChar(160)
+  legalName             String?  @map("legal_name") @db.VarChar(200)
+  nif                   String?  @db.VarChar(20)
+  email                 String?  @db.VarChar(190)
+  phone                 String?  @db.VarChar(30)
+  businessTypeSlug      String   @map("business_type_slug") @db.VarChar(80)
+  businessTypeOther     String?  @map("business_type_other") @db.VarChar(160)
+  suggestedTypeSlug     String?  @map("suggested_type_slug") @db.VarChar(80)
+  needsReview           Boolean  @default(false) @map("needs_review")
+  /// Negócio guardado/associado (categoria "Outro") — reutilizado nas campanhas seguintes
+  businessAssociationId String?  @map("business_association_id")
+  province              String   @db.VarChar(60)
+  municipality          String?  @db.VarChar(120)
+  address               String?  @db.VarChar(300)
+  latitude              Decimal? @db.Decimal(9, 6)
+  longitude             Decimal? @db.Decimal(9, 6)
+  website               String?  @db.VarChar(300)
+  whatsappNumber        String?  @map("whatsapp_number") @db.VarChar(30)
+  whatsappVerified      Boolean  @default(false) @map("whatsapp_verified")
+  language              String   @default("pt-AO") @db.VarChar(10)
+  openingHours          String?  @map("opening_hours") @db.VarChar(500)
+  createdAt             DateTime @default(now()) @map("created_at")
+  updatedAt             DateTime @updatedAt @map("updated_at")
 
   organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
 
@@ -380,6 +382,65 @@ model AudienceTemplateVersion {
 
   @@unique([templateId, version])
   @@map("audience_template_versions")
+}
+
+/// Biblioteca de negócios não registados associados ao modelo de público mais próximo (reunião 03:53–05:57).
+/// Global (partilhada entre organizações) porque só contém o rótulo do tipo de negócio, nunca dados do cliente.
+model BusinessAssociation {
+  id             String    @id @default(cuid())
+  label          String    @db.VarChar(160)
+  normalized     String    @unique @db.VarChar(160)
+  templateSlug   String?   @map("template_slug") @db.VarChar(80)
+  status         String    @db.VarChar(20) // AUTO_ASSOCIATED | PENDING_REVIEW | CONFIRMED | REJECTED
+  confidence     String    @db.VarChar(10) // HIGH | LOW | NONE | ADMIN
+  score          Int       @default(0)
+  usageCount     Int       @default(1) @map("usage_count")
+  createdByOrgId String?   @map("created_by_org_id")
+  reviewedById   String?   @map("reviewed_by_id")
+  reviewedAt     DateTime? @map("reviewed_at")
+  createdAt      DateTime  @default(now()) @map("created_at")
+  updatedAt      DateTime  @updatedAt @map("updated_at")
+
+  history BusinessAssociationEvent[]
+
+  @@index([status])
+  @@map("business_associations")
+}
+
+/// Histórico imutável das associações (criação automática, reutilização, confirmação, reatribuição, rejeição).
+model BusinessAssociationEvent {
+  id             String   @id @default(cuid())
+  associationId  String   @map("association_id")
+  event          String   @db.VarChar(20) // CREATED | REUSED | CONFIRMED | REASSIGNED | REJECTED
+  fromSlug       String?  @map("from_slug") @db.VarChar(80)
+  toSlug         String?  @map("to_slug") @db.VarChar(80)
+  actorType      String   @map("actor_type") @db.VarChar(20)
+  actorId        String?  @map("actor_id")
+  organizationId String?  @map("organization_id")
+  reason         String?  @db.VarChar(500)
+  createdAt      DateTime @default(now()) @map("created_at")
+
+  association BusinessAssociation @relation(fields: [associationId], references: [id], onDelete: Restrict)
+
+  @@index([associationId, createdAt])
+  @@map("business_association_events")
+}
+
+/// Progresso do tutorial interactivo de primeira utilização (por utilizador e organização).
+model OnboardingProgress {
+  id             String    @id @default(cuid())
+  userId         String    @map("user_id")
+  organizationId String    @map("organization_id")
+  currentStep    String?   @map("current_step") @db.VarChar(20)
+  completedSteps Json      @map("completed_steps")
+  dismissedAt    DateTime? @map("dismissed_at")
+  completedAt    DateTime? @map("completed_at")
+  restartCount   Int       @default(0) @map("restart_count")
+  createdAt      DateTime  @default(now()) @map("created_at")
+  updatedAt      DateTime  @updatedAt @map("updated_at")
+
+  @@unique([userId, organizationId])
+  @@map("onboarding_progress")
 }
 
 // ───────────── Campanhas ─────────────
@@ -757,20 +818,20 @@ model FxQuote {
 }
 
 model FeeRule {
-  id             String   @id @default(cuid())
-  name           String   @db.VarChar(120)
-  version        Int      @unique
-  active         Boolean  @default(false)
-  feeBps         Int      @map("fee_bps")
-  fixedFeeMinor  BigInt   @map("fixed_fee_minor")
-  taxBps         Int      @map("tax_bps")
-  taxBase        String   @map("tax_base") @db.VarChar(10)
-  minDailyMinor  BigInt   @map("min_daily_minor")
-  maxDailyMinor  BigInt   @map("max_daily_minor")
-  maxDays        Int      @map("max_days")
-  illustrative   Boolean  @default(false)
-  createdById    String?  @map("created_by_id")
-  createdAt      DateTime @default(now()) @map("created_at")
+  id            String   @id @default(cuid())
+  name          String   @db.VarChar(120)
+  version       Int      @unique
+  active        Boolean  @default(false)
+  feeBps        Int      @map("fee_bps")
+  fixedFeeMinor BigInt   @map("fixed_fee_minor")
+  taxBps        Int      @map("tax_bps")
+  taxBase       String   @map("tax_base") @db.VarChar(10)
+  minDailyMinor BigInt   @map("min_daily_minor")
+  maxDailyMinor BigInt   @map("max_daily_minor")
+  maxDays       Int      @map("max_days")
+  illustrative  Boolean  @default(false)
+  createdById   String?  @map("created_by_id")
+  createdAt     DateTime @default(now()) @map("created_at")
 
   @@index([active])
   @@map("fee_rules")

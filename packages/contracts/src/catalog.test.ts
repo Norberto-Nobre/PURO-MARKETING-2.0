@@ -4,6 +4,10 @@ import {
   BUSINESS_CATALOG,
   searchBusinessTypes,
   suggestForOther,
+  associateBusiness,
+  normalizeBusinessLabel,
+  campaignDraftSchema,
+  audienceTemplateUpsertSchema,
   isCompatible,
   canTransition,
   assertTransition,
@@ -67,5 +71,63 @@ describe('validação de telefone angolano', () => {
   );
   it.each(['823000000', '92300000', '+351 912 345 678', 'abc'])('rejeita %s', (p) => {
     expect(businessProfileSchema.safeParse({ ...base, whatsappNumber: p }).success).toBe(false);
+  });
+});
+
+describe('requisitos da reunião — segmentação automática', () => {
+  it('Angola (todo o país) é a localização predefinida dos 62 modelos', () => {
+    expect(BUSINESS_CATALOG).toHaveLength(62);
+    for (const t of BUSINESS_CATALOG) expect(t.geo.mode).toBe('COUNTRY');
+  });
+  it('o rascunho do cliente não aceita segmentação manual (localização, raio, posicionamentos)', () => {
+    const d = campaignDraftSchema.parse({
+      name: 'X Y',
+      geoMode: 'NEARBY',
+      geoProvince: 'Luanda',
+      geoRadiusKm: 3,
+      placements: ['INSTAGRAM'],
+      ageMin: 30,
+      interests: ['123'],
+    } as any) as any;
+    for (const k of ['geoMode', 'geoProvince', 'geoRadiusKm', 'placements', 'ageMin', 'interests'])
+      expect(d[k]).toBeUndefined();
+  });
+  it('modelo de público do admin assume Angola por defeito', () => {
+    const t = audienceTemplateUpsertSchema.parse({
+      slug: 'novo',
+      name: 'Novo',
+      category: 'Comércio',
+      aliases: [],
+      objectives: ['MESSAGES'],
+      recommendedObjective: 'MESSAGES',
+      intent: 'x',
+      regulated: 'NONE',
+    });
+    expect(t.geoMode).toBe('COUNTRY');
+  });
+});
+
+describe('associação automática de negócios não registados', () => {
+  it('normaliza o rótulo para guardar/reutilizar', () => {
+    expect(normalizeBusinessLabel('  Venda de BATATAS! ')).toBe('venda de batatas');
+    expect(normalizeBusinessLabel('Pão & Café')).toBe('pao cafe');
+  });
+  it('"Venda de batatas" → público mais próximo com confiança alta', () => {
+    const r = associateBusiness('Venda de batatas');
+    expect(r.slug).toBe('supermercado');
+    expect(r.confidence).toBe('HIGH');
+  });
+  it('correspondência por sinónimo e plural', () => {
+    expect(associateBusiness('Loja de sapatos de couro').slug).toBe('calcado');
+  });
+  it('texto sem correspondência → sem público (revisão humana), nunca inventa', () => {
+    expect(associateBusiness('zzzz qqqq')).toEqual({ slug: null, score: 0, confidence: 'NONE' });
+    expect(associateBusiness('venda de coisas').slug).toBeNull();
+  });
+  it('só devolve modelos do catálogo fornecido', () => {
+    const r = associateBusiness('batatas', [
+      { slug: 'x', name: 'Mercado', aliases: ['batata'], category: 'A' },
+    ]);
+    expect(r.slug).toBe('x');
   });
 });

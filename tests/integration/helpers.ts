@@ -154,7 +154,6 @@ export function validDraft(creativeId: string, over: Partial<CampaignDraft> = {}
   return {
     name: 'Promoção de fim de semana',
     provider: 'META',
-    placements: ['FACEBOOK', 'INSTAGRAM'],
     objective: 'MESSAGES',
     format: 'IMAGE',
     creativeSource: 'NEW',
@@ -168,8 +167,6 @@ export function validDraft(creativeId: string, over: Partial<CampaignDraft> = {}
     startDate: start,
     endDate: addDays(start, 6),
     scheduleMode: 'AUTO',
-    geoMode: 'PROVINCE',
-    geoProvince: 'Luanda',
     dailyMinor: kzToMinor(1355),
     ...over,
   };

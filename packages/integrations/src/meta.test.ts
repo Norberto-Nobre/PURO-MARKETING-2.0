@@ -12,6 +12,8 @@ import {
   ExternalObjectRecord,
   PublishContext,
   UnavailableAdapter,
+  listPagePosts,
+  demoPagePosts,
 } from './index';
 
 function memStore(): ExternalObjectStore & { rows: Map<string, ExternalObjectRecord> } {
@@ -345,5 +347,43 @@ describe('MetaAdsAdapter — conformidade com a documentação oficial (verifica
     expect(rows.map((r) => r.spendMinor)).toEqual([998, 1554]);
     expect(rows[0].leads).toBe(2);
     expect(calls).toBe(2);
+  });
+});
+
+describe('publicações existentes da Página (só leitura)', () => {
+  it('obtém o token de Página e lista publicações, marcando as não elegíveis', async () => {
+    const calls: string[] = [];
+    const f = vi.fn(async (url: string) => {
+      calls.push(url);
+      const body = url.includes('/published_posts')
+        ? {
+            data: [
+              {
+                id: '111_1',
+                message: 'Olá',
+                full_picture: 'https://x/y.jpg',
+                is_eligible_for_promotion: true,
+              },
+              { id: '111_2', is_eligible_for_promotion: false },
+            ],
+          }
+        : { access_token: 'PAGE_TOKEN', id: '111' };
+      return new Response(JSON.stringify(body), { status: 200 });
+    });
+    const posts = await listPagePosts(
+      { version: 'v99.0', userAccessToken: 'USER', fetchImpl: f as any },
+      '111',
+    );
+    expect(posts).toEqual([
+      expect.objectContaining({ id: '111_1', message: 'Olá', imageUrl: 'https://x/y.jpg', eligible: true }),
+      expect.objectContaining({ id: '111_2', message: null, eligible: false }),
+    ]);
+    expect(calls[0]).toContain('/111?');
+    expect(calls[1]).toContain('/111/published_posts');
+    // Apenas pedidos GET: a publicação original nunca é alterada.
+    for (const c of f.mock.calls) expect((c as any[])[1]?.method ?? 'GET').toBe('GET');
+  });
+  it('publicações DEMO claramente marcadas', () => {
+    expect(demoPagePosts('demo_page').every((p) => p.demo && p.id.startsWith('demo_page_'))).toBe(true);
   });
 });

@@ -20,6 +20,7 @@ import {
 import { PrismaClient, Tx, n } from '@pm2/database';
 import { audit, enqueueOutbox, notify } from './audit';
 import { buildAudiencePayload, TemplateData } from './audience';
+import { effectiveTemplateSlug } from './business-association';
 import { DomainError, notFound } from './errors';
 import { lockWallet, releaseRemaining, reserve } from './ledger';
 import { openSettlements, pendingSettlementCount, settleWithoutExternal } from './settlement';
@@ -106,13 +107,10 @@ const MATERIAL_FIELDS: (keyof CampaignDraft)[] = [
   'existingPostId',
   'objective',
   'format',
-  'placements',
+  'pageAssetId',
   'dailyMinor',
   'startDate',
   'endDate',
-  'geoMode',
-  'geoProvince',
-  'geoRadiusKm',
 ];
 
 export function materialDiff(a: Partial<CampaignDraft>, b: Partial<CampaignDraft>): string[] {
@@ -213,9 +211,7 @@ const submitDraftSchema = campaignDraftSchema.required({
   startDate: true,
   endDate: true,
   scheduleMode: true,
-  geoMode: true,
   dailyMinor: true,
-  placements: true,
 });
 
 export function validateForSubmit(d: CampaignDraft): CampaignDraft {
@@ -340,7 +336,10 @@ export async function submitCampaign(
       if (!org.profile)
         throw new DomainError('PROFILE_MISSING', 'Complete o perfil do negócio antes de enviar', 422);
 
-      const tpl = await tx.audienceTemplate.findUnique({ where: { slug: org.profile.businessTypeSlug } });
+      // "Outro" usa o negócio associado/guardado (reutilizado entre campanhas); a revisão humana mantém-se
+      // obrigatória enquanto a associação for incerta (needsReview).
+      const tplSlug = effectiveTemplateSlug(org.profile);
+      const tpl = tplSlug ? await tx.audienceTemplate.findUnique({ where: { slug: tplSlug } }) : null;
       const tplVersion = tpl?.currentVersionId
         ? await tx.audienceTemplateVersion.findUnique({ where: { id: tpl.currentVersionId } })
         : null;
@@ -348,9 +347,6 @@ export async function submitCampaign(
         template: (tplVersion?.data as unknown as TemplateData) ?? null,
         templateVersionId: tplVersion?.id ?? null,
         objective: d.objective as Objective,
-        geoMode: d.geoMode,
-        geoProvince: d.geoProvince,
-        geoRadiusKm: d.geoRadiusKm,
         profile: {
           province: org.profile.province,
           latitude: org.profile.latitude ? Number(org.profile.latitude) : null,

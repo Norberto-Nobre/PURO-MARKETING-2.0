@@ -8,6 +8,14 @@
 
 Severidade: **Crítico** (perda financeira, falha de produção ou violação de regra inegociável) · **Alto** · **Médio** · **Baixo**.
 
+> **Actualização 2026-12-03 — requisitos da última reunião:** implementados na branch `claude/requisitos-reuniao`
+> sem alterar ledger, carteiras, FIN-3, reconciliação, AppyPay, webhooks, aprovação, isolamento, permissões, MFA,
+> auditoria, filas ou deploy. Novas superfícies revistas: biblioteca global de negócios associados (só rótulos, sem
+> dados de clientes; revisão restrita a `audience.manage`, auditada, histórico imutável por triggers); leitura de
+> publicações limitada às Páginas autorizadas da própria organização (verificado em teste); progresso do tutorial
+> por utilizador+organização; `META_CAMPAIGN_DEFAULT_STATUS` só aceita `PAUSED`; a taxa de câmbio da configuração
+> nunca prevalece sobre cotações registadas nem altera reservas. Ver [REQUISITOS-ULTIMA-REUNIAO.md](REQUISITOS-ULTIMA-REUNIAO.md).
+
 ## 1. Resumo
 
 |                                                   | Crítico | Alto | Médio | Baixo | Total  |

@@ -5,12 +5,12 @@ import {
   BusinessProfileInput,
   OTHER_BUSINESS_SLUG,
   businessProfileSchema,
+  normalizeBusinessLabel,
   searchBusinessTypes,
-  suggestForOther,
   Provinces,
   ObjectiveLabels,
 } from '@pm2/contracts';
-import { DomainError, audit } from '@pm2/domain';
+import { DomainError, associationNeedsReview, audit, resolveBusinessAssociation } from '@pm2/domain';
 import { AuthUser, CurrentOrg, CurrentUser, OrgContext, Public, RequireOrg } from '../../common/context';
 import { PrismaService } from '../../common/prisma.service';
 import { Z } from '../../common/zod.pipe';
@@ -35,7 +35,23 @@ export class ProfileController {
     const list = q
       ? searchBusinessTypes(String(q).slice(0, 60), [...catalog, ...(extra as any)], 15)
       : [...catalog, ...extra];
+    // Negócios já guardados (ex.: "Venda de batatas") aparecem na pesquisa para serem reutilizados.
+    const nq = q ? normalizeBusinessLabel(String(q).slice(0, 60)) : '';
+    const saved =
+      nq.length >= 3
+        ? await this.db.businessAssociation.findMany({
+            where: { normalized: { contains: nq }, status: { not: 'REJECTED' }, templateSlug: { not: null } },
+            orderBy: { usageCount: 'desc' },
+            take: 5,
+            select: { label: true, templateSlug: true },
+          })
+        : [];
     return {
+      saved: saved.map((a) => ({
+        label: a.label,
+        templateSlug: a.templateSlug,
+        templateName: published.find((p) => p.slug === a.templateSlug)?.name ?? a.templateSlug,
+      })),
       items: list.map((t: any) => ({
         slug: t.slug,
         name: t.name,
@@ -73,12 +89,8 @@ export class ProfileController {
     @CurrentOrg() org: OrgContext,
     @Body(Z(businessProfileSchema)) b: BusinessProfileInput,
   ) {
-    let suggested: string | null = null;
-    let needsReview = false;
     if (b.businessTypeSlug === OTHER_BUSINESS_SLUG) {
       if (!b.businessTypeOther) throw new DomainError('VALIDATION', 'Descreva o tipo de negócio', 422);
-      suggested = suggestForOther(b.businessTypeOther)?.slug ?? null;
-      needsReview = true;
     } else {
       const t = await this.db.audienceTemplate.findUnique({ where: { slug: b.businessTypeSlug } });
       if (!t || t.status !== 'PUBLISHED')
@@ -91,9 +103,10 @@ export class ProfileController {
       email: b.email || null,
       phone: b.phone || null,
       businessTypeSlug: b.businessTypeSlug,
-      businessTypeOther: b.businessTypeOther || null,
-      suggestedTypeSlug: suggested,
-      needsReview,
+      businessTypeOther: b.businessTypeSlug === OTHER_BUSINESS_SLUG ? b.businessTypeOther || null : null,
+      suggestedTypeSlug: null as string | null,
+      needsReview: false,
+      businessAssociationId: null as string | null,
       province: b.province,
       municipality: b.municipality || null,
       address: b.address || null,
@@ -106,7 +119,39 @@ export class ProfileController {
     };
     const before = await this.db.businessProfile.findUnique({ where: { organizationId: org.id } });
     if (before && before.whatsappNumber !== data.whatsappNumber) (data as any).whatsappVerified = false;
+    let association: Awaited<ReturnType<typeof resolveBusinessAssociation>> | null = null;
     const saved = await this.db.$transaction(async (tx) => {
+      if (b.businessTypeSlug === OTHER_BUSINESS_SLUG) {
+        // Reutiliza o negócio se já foi guardado; senão associa ao público mais próximo e guarda-o.
+        const sameText =
+          before?.businessAssociationId &&
+          before.businessTypeOther &&
+          normalizeBusinessLabel(before.businessTypeOther) === normalizeBusinessLabel(b.businessTypeOther!);
+        association = sameText
+          ? await tx.businessAssociation
+              .findUnique({ where: { id: before!.businessAssociationId! } })
+              .then((a) =>
+                a
+                  ? {
+                      id: a.id,
+                      label: a.label,
+                      templateSlug: a.templateSlug,
+                      status: a.status as any,
+                      needsReview: associationNeedsReview(a.status, a.templateSlug),
+                      reused: true,
+                    }
+                  : null,
+              )
+          : null;
+        association ??= await resolveBusinessAssociation(tx, {
+          text: b.businessTypeOther!,
+          organizationId: org.id,
+          userId: u.id,
+        });
+        data.suggestedTypeSlug = association.templateSlug;
+        data.needsReview = association.needsReview;
+        data.businessAssociationId = association.id;
+      }
       const s = await tx.businessProfile.upsert({
         where: { organizationId: org.id },
         update: data,
@@ -129,6 +174,24 @@ export class ProfileController {
       });
       return s;
     });
-    return { ok: true, needsReview, suggestedTypeSlug: suggested, id: saved.id };
+    const a = association as Awaited<ReturnType<typeof resolveBusinessAssociation>> | null;
+    return {
+      ok: true,
+      needsReview: data.needsReview,
+      suggestedTypeSlug: data.suggestedTypeSlug,
+      association: a
+        ? {
+            label: a.label,
+            templateSlug: a.templateSlug,
+            status: a.status,
+            reused: a.reused,
+            templateName: a.templateSlug
+              ? ((await this.db.audienceTemplate.findUnique({ where: { slug: a.templateSlug } }))?.name ??
+                a.templateSlug)
+              : null,
+          }
+        : null,
+      id: saved.id,
+    };
   }
 }

@@ -17,8 +17,11 @@ export interface BusinessTypeTemplate {
 type T = Omit<BusinessTypeTemplate, 'formats' | 'recommendations' | 'regulated'> &
   Partial<Pick<BusinessTypeTemplate, 'formats' | 'recommendations' | 'regulated'>>;
 
-const local = (radiusKm = 5) => ({ mode: 'NEARBY' as const, radiusKm });
-const prov = { mode: 'PROVINCE' as const };
+/**
+ * Reunião (00:00–01:49): a localização é pré-configurada — Angola (todo o país) por defeito em todos os modelos.
+ * O cliente não escolhe país/província/raio; só administradores autorizados podem publicar uma nova versão de um
+ * modelo com outro modo geográfico (painel Públicos), mantendo as regras das categorias especiais.
+ */
 const country = { mode: 'COUNTRY' as const };
 const M: Objective[] = ['MESSAGES', 'AWARENESS', 'TRAFFIC'];
 
@@ -31,17 +34,26 @@ const raw: T[] = [
     objectives: [...M, 'VIDEO_VIEWS'],
     recommendedObjective: 'MESSAGES',
     intent: 'Reservas e encomendas por mensagem',
-    geo: local(5),
+    geo: country,
   },
   {
     slug: 'supermercado',
     name: 'Supermercado',
     category: 'Alimentação',
-    aliases: ['mercearia', 'minimercado', 'cash and carry'],
+    aliases: [
+      'mercearia',
+      'minimercado',
+      'cash and carry',
+      'frutas e legumes',
+      'hortícolas',
+      'batata',
+      'tubérculos',
+      'produtos agrícolas',
+    ],
     objectives: ['AWARENESS', 'MESSAGES', 'TRAFFIC'],
     recommendedObjective: 'AWARENESS',
     intent: 'Promoções e visitas à loja',
-    geo: local(8),
+    geo: country,
   },
   {
     slug: 'pastelaria',
@@ -51,7 +63,7 @@ const raw: T[] = [
     objectives: M,
     recommendedObjective: 'MESSAGES',
     intent: 'Encomendas de bolos e doces',
-    geo: local(5),
+    geo: country,
   },
   {
     slug: 'padaria',
@@ -61,7 +73,7 @@ const raw: T[] = [
     objectives: M,
     recommendedObjective: 'AWARENESS',
     intent: 'Clientes de proximidade',
-    geo: local(3),
+    geo: country,
   },
   {
     slug: 'cafe',
@@ -71,7 +83,7 @@ const raw: T[] = [
     objectives: M,
     recommendedObjective: 'AWARENESS',
     intent: 'Visitas e fidelização',
-    geo: local(3),
+    geo: country,
   },
   {
     slug: 'catering',
@@ -81,7 +93,7 @@ const raw: T[] = [
     objectives: ['MESSAGES', 'LEADS', 'AWARENESS'],
     recommendedObjective: 'MESSAGES',
     intent: 'Pedidos de orçamento para eventos',
-    geo: prov,
+    geo: country,
   },
   {
     slug: 'take-away',
@@ -91,7 +103,7 @@ const raw: T[] = [
     objectives: M,
     recommendedObjective: 'MESSAGES',
     intent: 'Pedidos por WhatsApp',
-    geo: local(6),
+    geo: country,
   },
   {
     slug: 'loja-roupa',
@@ -101,7 +113,7 @@ const raw: T[] = [
     objectives: ['MESSAGES', 'SALES', 'AWARENESS', 'TRAFFIC'],
     recommendedObjective: 'MESSAGES',
     intent: 'Vendas por mensagem e visitas',
-    geo: prov,
+    geo: country,
     formats: ['IMAGE', 'VIDEO', 'CAROUSEL'],
   },
   {
@@ -112,7 +124,7 @@ const raw: T[] = [
     objectives: ['MESSAGES', 'SALES', 'AWARENESS'],
     recommendedObjective: 'MESSAGES',
     intent: 'Vendas por mensagem',
-    geo: prov,
+    geo: country,
     formats: ['IMAGE', 'VIDEO', 'CAROUSEL'],
   },
   {
@@ -123,7 +135,7 @@ const raw: T[] = [
     objectives: ['MESSAGES', 'SALES', 'AWARENESS'],
     recommendedObjective: 'MESSAGES',
     intent: 'Vendas por mensagem',
-    geo: prov,
+    geo: country,
   },
   {
     slug: 'perfumaria',
@@ -133,7 +145,7 @@ const raw: T[] = [
     objectives: ['MESSAGES', 'SALES', 'AWARENESS'],
     recommendedObjective: 'MESSAGES',
     intent: 'Vendas e encomendas',
-    geo: prov,
+    geo: country,
   },
   {
     slug: 'salao-beleza',
@@ -143,7 +155,7 @@ const raw: T[] = [
     objectives: M,
     recommendedObjective: 'MESSAGES',
     intent: 'Marcações por mensagem',
-    geo: local(5),
+    geo: country,
   },
   {
     slug: 'barbearia',
@@ -153,7 +165,7 @@ const raw: T[] = [
     objectives: M,
     recommendedObjective: 'MESSAGES',
     intent: 'Marcações por mensagem',
-    geo: local(4),
+    geo: country,
   },
   {
     slug: 'cosmeticos',
@@ -173,7 +185,7 @@ const raw: T[] = [
     objectives: M,
     recommendedObjective: 'MESSAGES',
     intent: 'Marcações',
-    geo: local(8),
+    geo: country,
   },
   {
     slug: 'ginasio',
@@ -183,7 +195,7 @@ const raw: T[] = [
     objectives: ['MESSAGES', 'LEADS', 'AWARENESS'],
     recommendedObjective: 'MESSAGES',
     intent: 'Inscrições',
-    geo: local(5),
+    geo: country,
   },
   {
     slug: 'clinica',
@@ -193,7 +205,7 @@ const raw: T[] = [
     objectives: ['MESSAGES', 'AWARENESS', 'TRAFFIC'],
     recommendedObjective: 'MESSAGES',
     intent: 'Marcação de consultas',
-    geo: local(10),
+    geo: country,
     regulated: 'HEALTH',
   },
   {
@@ -204,7 +216,7 @@ const raw: T[] = [
     objectives: ['AWARENESS', 'MESSAGES'],
     recommendedObjective: 'AWARENESS',
     intent: 'Proximidade e serviços',
-    geo: local(5),
+    geo: country,
     regulated: 'HEALTH',
   },
   {
@@ -215,7 +227,7 @@ const raw: T[] = [
     objectives: ['MESSAGES', 'AWARENESS'],
     recommendedObjective: 'MESSAGES',
     intent: 'Marcações',
-    geo: local(10),
+    geo: country,
     regulated: 'HEALTH',
   },
   {
@@ -226,7 +238,7 @@ const raw: T[] = [
     objectives: ['MESSAGES', 'AWARENESS', 'TRAFFIC'],
     recommendedObjective: 'MESSAGES',
     intent: 'Consultas e vendas',
-    geo: local(8),
+    geo: country,
     regulated: 'HEALTH',
   },
   {
@@ -237,7 +249,7 @@ const raw: T[] = [
     objectives: ['MESSAGES', 'LEADS', 'TRAFFIC'],
     recommendedObjective: 'LEADS',
     intent: 'Contactos de interessados',
-    geo: prov,
+    geo: country,
     regulated: 'HOUSING',
     formats: ['IMAGE', 'VIDEO', 'CAROUSEL'],
   },
@@ -249,7 +261,7 @@ const raw: T[] = [
     objectives: ['LEADS', 'MESSAGES', 'AWARENESS'],
     recommendedObjective: 'LEADS',
     intent: 'Interessados em habitação',
-    geo: prov,
+    geo: country,
     regulated: 'HOUSING',
   },
   {
@@ -260,7 +272,7 @@ const raw: T[] = [
     objectives: ['LEADS', 'MESSAGES', 'AWARENESS'],
     recommendedObjective: 'LEADS',
     intent: 'Pedidos de orçamento',
-    geo: prov,
+    geo: country,
   },
   {
     slug: 'arquitectura',
@@ -270,7 +282,7 @@ const raw: T[] = [
     objectives: ['LEADS', 'MESSAGES', 'AWARENESS'],
     recommendedObjective: 'MESSAGES',
     intent: 'Pedidos de projecto',
-    geo: prov,
+    geo: country,
   },
   {
     slug: 'moveis',
@@ -280,7 +292,7 @@ const raw: T[] = [
     objectives: ['MESSAGES', 'SALES', 'AWARENESS'],
     recommendedObjective: 'MESSAGES',
     intent: 'Vendas por mensagem',
-    geo: prov,
+    geo: country,
     formats: ['IMAGE', 'VIDEO', 'CAROUSEL'],
   },
   {
@@ -291,7 +303,7 @@ const raw: T[] = [
     objectives: ['MESSAGES', 'SALES', 'AWARENESS'],
     recommendedObjective: 'MESSAGES',
     intent: 'Vendas por mensagem',
-    geo: prov,
+    geo: country,
   },
   {
     slug: 'escola',
@@ -301,7 +313,7 @@ const raw: T[] = [
     objectives: ['LEADS', 'MESSAGES', 'AWARENESS'],
     recommendedObjective: 'MESSAGES',
     intent: 'Matrículas',
-    geo: local(10),
+    geo: country,
   },
   {
     slug: 'pre-escolar',
@@ -311,7 +323,7 @@ const raw: T[] = [
     objectives: ['MESSAGES', 'LEADS', 'AWARENESS'],
     recommendedObjective: 'MESSAGES',
     intent: 'Matrículas',
-    geo: local(6),
+    geo: country,
   },
   {
     slug: 'universidade',
@@ -331,7 +343,7 @@ const raw: T[] = [
     objectives: ['LEADS', 'MESSAGES', 'TRAFFIC'],
     recommendedObjective: 'MESSAGES',
     intent: 'Inscrições em cursos',
-    geo: prov,
+    geo: country,
   },
   {
     slug: 'explicacoes',
@@ -341,7 +353,7 @@ const raw: T[] = [
     objectives: ['MESSAGES', 'LEADS'],
     recommendedObjective: 'MESSAGES',
     intent: 'Inscrições',
-    geo: local(6),
+    geo: country,
   },
   {
     slug: 'escola-conducao',
@@ -351,7 +363,7 @@ const raw: T[] = [
     objectives: ['MESSAGES', 'LEADS'],
     recommendedObjective: 'MESSAGES',
     intent: 'Inscrições',
-    geo: local(10),
+    geo: country,
   },
   {
     slug: 'informatica',
@@ -361,7 +373,7 @@ const raw: T[] = [
     objectives: ['MESSAGES', 'SALES', 'TRAFFIC'],
     recommendedObjective: 'MESSAGES',
     intent: 'Vendas e assistência',
-    geo: prov,
+    geo: country,
   },
   {
     slug: 'reparacao-telefones',
@@ -371,7 +383,7 @@ const raw: T[] = [
     objectives: ['MESSAGES', 'AWARENESS'],
     recommendedObjective: 'MESSAGES',
     intent: 'Pedidos de reparação',
-    geo: local(6),
+    geo: country,
   },
   {
     slug: 'telecomunicacoes',
@@ -422,7 +434,7 @@ const raw: T[] = [
     objectives: ['MESSAGES', 'AWARENESS'],
     recommendedObjective: 'MESSAGES',
     intent: 'Marcações de serviço',
-    geo: local(10),
+    geo: country,
   },
   {
     slug: 'stand-automovel',
@@ -432,7 +444,7 @@ const raw: T[] = [
     objectives: ['LEADS', 'MESSAGES', 'AWARENESS'],
     recommendedObjective: 'MESSAGES',
     intent: 'Contactos de compradores',
-    geo: prov,
+    geo: country,
     formats: ['IMAGE', 'VIDEO', 'CAROUSEL'],
     regulated: 'NONE',
   },
@@ -444,7 +456,7 @@ const raw: T[] = [
     objectives: ['MESSAGES', 'SALES'],
     recommendedObjective: 'MESSAGES',
     intent: 'Vendas por mensagem',
-    geo: prov,
+    geo: country,
   },
   {
     slug: 'lavagem-auto',
@@ -454,7 +466,7 @@ const raw: T[] = [
     objectives: M,
     recommendedObjective: 'AWARENESS',
     intent: 'Visitas',
-    geo: local(5),
+    geo: country,
   },
   {
     slug: 'hotel',
@@ -494,7 +506,7 @@ const raw: T[] = [
     objectives: ['MESSAGES', 'AWARENESS'],
     recommendedObjective: 'MESSAGES',
     intent: 'Reservas',
-    geo: prov,
+    geo: country,
   },
   {
     slug: 'logistica',
@@ -514,7 +526,7 @@ const raw: T[] = [
     objectives: ['MESSAGES', 'AWARENESS', 'VIDEO_VIEWS'],
     recommendedObjective: 'MESSAGES',
     intent: 'Pedidos de orçamento',
-    geo: prov,
+    geo: country,
   },
   {
     slug: 'fotografia',
@@ -524,7 +536,7 @@ const raw: T[] = [
     objectives: ['MESSAGES', 'AWARENESS'],
     recommendedObjective: 'MESSAGES',
     intent: 'Marcações de sessões',
-    geo: prov,
+    geo: country,
   },
   {
     slug: 'audiovisual',
@@ -554,7 +566,7 @@ const raw: T[] = [
     objectives: ['AWARENESS', 'TRAFFIC', 'VIDEO_VIEWS'],
     recommendedObjective: 'AWARENESS',
     intent: 'Bilheteira',
-    geo: local(15),
+    geo: country,
   },
   {
     slug: 'consultoria',
@@ -574,7 +586,7 @@ const raw: T[] = [
     objectives: ['LEADS', 'MESSAGES'],
     recommendedObjective: 'MESSAGES',
     intent: 'Clientes empresariais',
-    geo: prov,
+    geo: country,
   },
   {
     slug: 'advocacia',
@@ -584,7 +596,7 @@ const raw: T[] = [
     objectives: ['LEADS', 'MESSAGES'],
     recommendedObjective: 'MESSAGES',
     intent: 'Consultas jurídicas',
-    geo: prov,
+    geo: country,
   },
   {
     slug: 'seguros',
@@ -605,7 +617,7 @@ const raw: T[] = [
     objectives: ['MESSAGES', 'AWARENESS'],
     recommendedObjective: 'MESSAGES',
     intent: 'Pedidos de orçamento',
-    geo: prov,
+    geo: country,
   },
   {
     slug: 'jardinagem',
@@ -615,7 +627,7 @@ const raw: T[] = [
     objectives: ['MESSAGES', 'LEADS'],
     recommendedObjective: 'MESSAGES',
     intent: 'Pedidos de serviço',
-    geo: local(15),
+    geo: country,
   },
   {
     slug: 'limpeza',
@@ -625,7 +637,7 @@ const raw: T[] = [
     objectives: ['MESSAGES', 'LEADS'],
     recommendedObjective: 'MESSAGES',
     intent: 'Pedidos de serviço',
-    geo: local(15),
+    geo: country,
   },
   {
     slug: 'seguranca',
@@ -635,7 +647,7 @@ const raw: T[] = [
     objectives: ['LEADS', 'MESSAGES'],
     recommendedObjective: 'LEADS',
     intent: 'Clientes empresariais',
-    geo: prov,
+    geo: country,
   },
   {
     slug: 'artesanato',
@@ -655,7 +667,7 @@ const raw: T[] = [
     objectives: ['MESSAGES', 'LEADS'],
     recommendedObjective: 'MESSAGES',
     intent: 'Pedidos de serviço',
-    geo: local(10),
+    geo: country,
   },
 ];
 
@@ -712,4 +724,77 @@ export function suggestForOther(text: string, catalog = BUSINESS_CATALOG): Busin
     if (r.length) return r[0];
   }
   return undefined;
+}
+
+const STOPWORDS = new Set([
+  'venda',
+  'vendas',
+  'vendo',
+  'loja',
+  'lojas',
+  'comercio',
+  'negocio',
+  'servico',
+  'servicos',
+  'empresa',
+  'de',
+  'da',
+  'do',
+  'das',
+  'dos',
+  'e',
+  'em',
+  'para',
+  'com',
+  'a',
+  'o',
+  'as',
+  'os',
+  'um',
+  'uma',
+  'no',
+  'na',
+]);
+
+/** Normaliza o texto livre de um negócio para guardar/reutilizar a associação ("Venda de Batatas" → "venda de batatas"). */
+export function normalizeBusinessLabel(text: string): string {
+  return normalize(text)
+    .replace(/[^a-z0-9\s-]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .slice(0, 160);
+}
+
+export type AssociationConfidence = 'HIGH' | 'LOW' | 'NONE';
+
+/**
+ * Associação automática de um negócio não registado ao modelo de público mais próximo (reunião 03:53–05:57).
+ * Determinística e explicável: pontua nome, sinónimos e categoria por palavra significativa.
+ * HIGH → associação automática; LOW → associação provisória com revisão humana; NONE → só revisão humana.
+ * Nunca cria interesses nem IDs — devolve apenas um modelo existente do catálogo.
+ */
+export function associateBusiness(
+  text: string,
+  catalog: Pick<BusinessTypeTemplate, 'slug' | 'name' | 'aliases' | 'category'>[] = BUSINESS_CATALOG,
+): { slug: string | null; score: number; confidence: AssociationConfidence } {
+  const words = normalizeBusinessLabel(text)
+    .split(' ')
+    .filter((w) => w.length >= 3 && !STOPWORDS.has(w));
+  let best: { slug: string; score: number } | null = null;
+  for (const t of catalog) {
+    const names = [t.name, ...t.aliases].map(normalize);
+    const tokens = names.flatMap((n) => n.split(/\s+/));
+    let score = 0;
+    for (const w of words) {
+      const stem = w.length > 4 ? w.replace(/(s|es)$/, '') : w;
+      if (names.includes(w)) score += 100;
+      else if (tokens.includes(w) || tokens.includes(stem)) score += 70;
+      else if (tokens.some((tk) => tk.length >= 4 && (tk.startsWith(stem) || stem.startsWith(tk))))
+        score += 40;
+      else if (normalize(t.category).split(/\s+/).includes(stem)) score += 15;
+    }
+    if (score > 0 && (!best || score > best.score)) best = { slug: t.slug, score };
+  }
+  if (!best) return { slug: null, score: 0, confidence: 'NONE' };
+  return { slug: best.slug, score: best.score, confidence: best.score >= 70 ? 'HIGH' : 'LOW' };
 }

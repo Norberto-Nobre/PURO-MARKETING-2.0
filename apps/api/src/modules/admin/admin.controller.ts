@@ -2,14 +2,16 @@ import { Body, Controller, Get, HttpCode, Inject, Param, Post, Query, Res } from
 import { ApiTags } from '@nestjs/swagger';
 import type { Response } from 'express';
 import { z } from 'zod';
-import { AppConfig } from '@pm2/config';
+import { AppConfig, metaBusinessConfig } from '@pm2/config';
 import {
   CampaignStatusLabels,
   InternalRoles,
   adAccountMapSchema,
   adjustmentSchema,
   adminDecisionSchema,
+  audiencePerformanceQuerySchema,
   audienceTemplateUpsertSchema,
+  businessAssociationReviewSchema,
   feeRuleSchema,
   fxQuoteSchema,
   killSwitchSchema,
@@ -25,6 +27,7 @@ import {
   adjust,
   approveCampaign,
   audit,
+  audiencePerformance,
   buildAudiencePayload,
   cancelCampaign,
   enqueueOutbox,
@@ -38,6 +41,7 @@ import {
   rejectCampaign,
   requestChanges,
   resumeCampaign,
+  reviewBusinessAssociation,
   unbalancedEntries,
   verifyAndSettle,
 } from '@pm2/domain';
@@ -200,10 +204,11 @@ export class AdminController {
       },
       {
         key: 'instagram',
-        ok:
-          !(d.placements ?? []).includes('INSTAGRAM') ||
-          assets.some((a) => a.type === 'IG_ACCOUNT' && a.status === 'AUTHORIZED'),
-        label: 'Instagram autorizado (se seleccionado)',
+        // Posicionamento automático: sem Instagram autorizado, o anúncio é veiculado apenas no Facebook.
+        ok: true,
+        label: assets.some((a) => a.type === 'IG_ACCOUNT' && a.status === 'AUTHORIZED')
+          ? 'Instagram autorizado (Facebook + Instagram)'
+          : 'Sem Instagram autorizado: veiculação apenas no Facebook',
       },
       {
         key: 'regulated',
@@ -496,6 +501,12 @@ export class AdminController {
       lastHealthCheckAt: a.lastHealthCheckAt,
       billing: a.billingInfo,
       organizations: a.assignments.map((x) => orgs.find((o) => o.id === x.organizationId)),
+      // Conta inicial (META_AD_ACCOUNT_ID): apenas destacada; a atribuição continua manual e multi-conta.
+      isInitial:
+        a.provider === 'META' &&
+        !!metaBusinessConfig(this.cfg).initialAdAccountId &&
+        a.externalId.replace(/^act_/, '') ===
+          metaBusinessConfig(this.cfg).initialAdAccountId!.replace(/^act_/, ''),
     }));
   }
 
@@ -1188,7 +1199,7 @@ export class AdminController {
   async previewAudience(
     @Param('slug') slug: string,
     @Body()
-    b: { objective?: string; province?: string; latitude?: number; longitude?: number; geoMode?: string },
+    b: { objective?: string; province?: string; latitude?: number; longitude?: number },
   ) {
     const t = await this.db.audienceTemplate.findUniqueOrThrow({ where: { slug } });
     const v = t.currentVersionId
@@ -1198,13 +1209,79 @@ export class AdminController {
       template: (v?.data as any) ?? null,
       templateVersionId: v?.id ?? null,
       objective: (b?.objective as any) ?? (v?.data as any)?.recommendedObjective ?? 'MESSAGES',
-      geoMode: b?.geoMode as any,
       profile: {
         province: b?.province ?? 'Luanda',
         latitude: b?.latitude ?? null,
         longitude: b?.longitude ?? null,
       },
     });
+  }
+
+  // ───────── Negócios associados (categoria "Outro") ─────────
+  @RequirePermissions('audience.read')
+  @Get('business-associations')
+  async businessAssociations(@Query('status') status?: string) {
+    const rows = await this.db.businessAssociation.findMany({
+      where: status ? { status: String(status).slice(0, 20) } : {},
+      orderBy: [{ status: 'asc' }, { usageCount: 'desc' }],
+      take: 200,
+      include: { history: { orderBy: { createdAt: 'desc' }, take: 10 } },
+    });
+    const templates = await this.db.audienceTemplate.findMany({ select: { slug: true, name: true } });
+    const name = (slug: string | null) =>
+      slug ? (templates.find((t) => t.slug === slug)?.name ?? slug) : null;
+    const profiles = await this.db.businessProfile.groupBy({
+      by: ['businessAssociationId'],
+      where: { businessAssociationId: { in: rows.map((r) => r.id) } },
+      _count: { _all: true },
+    });
+    return rows.map((r) => ({
+      id: r.id,
+      label: r.label,
+      templateSlug: r.templateSlug,
+      templateName: name(r.templateSlug),
+      status: r.status,
+      confidence: r.confidence,
+      score: r.score,
+      usageCount: r.usageCount,
+      organizations: profiles.find((p) => p.businessAssociationId === r.id)?._count._all ?? 0,
+      reviewedAt: r.reviewedAt,
+      createdAt: r.createdAt,
+      history: r.history.map((h) => ({
+        event: h.event,
+        fromSlug: h.fromSlug,
+        toSlug: h.toSlug,
+        actorType: h.actorType,
+        reason: h.reason,
+        createdAt: h.createdAt,
+      })),
+    }));
+  }
+
+  @RequirePermissions('audience.manage')
+  @HttpCode(200)
+  @Post('business-associations/:id/review')
+  async reviewAssociation(
+    @CurrentUser() u: AuthUser,
+    @Param('id') id: string,
+    @Body(Z(businessAssociationReviewSchema)) b: any,
+  ) {
+    const r = await this.db.$transaction((tx) => reviewBusinessAssociation(tx, { id, ...b, adminId: u.id }));
+    return { ok: true, status: r.status, templateSlug: r.templateSlug };
+  }
+
+  // ───────── Desempenho dos Públicos ─────────
+  @RequirePermissions('audience.read')
+  @Get('audiences/performance')
+  async audiencesPerformance(
+    @Query(Z(audiencePerformanceQuerySchema)) f: any,
+    @Query('includeTestData') includeTestData?: string,
+  ) {
+    const r = await audiencePerformance(this.db, { ...f, includeTestData: includeTestData === 'true' });
+    return {
+      ...r,
+      note: 'Compare apenas públicos com o mesmo objectivo, plataforma e moeda. Conversões ainda não são recolhidas. Esta vista nunca altera a segmentação de campanhas activas ou aprovadas.',
+    };
   }
 
   // ───────── Definições, interruptores, integrações ─────────
@@ -1226,6 +1303,7 @@ export class AdminController {
       },
       killSwitch: await getKillSwitch(this.db),
       integrations: integrationStatus(this.cfg),
+      metaBusiness: metaBusinessConfig(this.cfg),
       webhookUrls: {
         appypay: `${this.cfg.APP_URL ?? '<APP_URL>'}/api/webhooks/appypay${this.cfg.APPYPAY_WEBHOOK_SECRET ? '?token=<APPYPAY_WEBHOOK_SECRET>' : ''}`,
         metaOAuthCallback:

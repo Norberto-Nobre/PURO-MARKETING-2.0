@@ -15,6 +15,7 @@ import {
   Toast,
 } from '@/components/ui';
 import { api, ApiError, useApi } from '@/lib/api';
+import { AudienceTabs } from '@/components/admin/audience-tabs';
 import { OBJECTIVE_LABEL } from '@/lib/labels';
 
 export default function Publicos() {
@@ -42,7 +43,7 @@ export default function Publicos() {
     <>
       <PageHeader
         title="PM Audience Engine"
-        description={`${data!.length} templates versionados. Interesses/locais externos são resolvidos por API oficial na publicação.`}
+        description={`${data!.length} modelos versionados. Localização por defeito: Angola (todo o país). Interesses e locais externos só são usados depois de validados pela API oficial — nunca IDs inventados.`}
         actions={
           <Input
             aria-label="Filtrar"
@@ -52,6 +53,7 @@ export default function Publicos() {
           />
         }
       />
+      <AudienceTabs />
       <Card>
         <Table head={['Template', 'Categoria', 'Recomendado', 'Geo', 'Regulado', 'Estado', '']}>
           {list.map((t) => (

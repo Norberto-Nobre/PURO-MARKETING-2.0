@@ -12,3 +12,7 @@ export * from './sync';
 export * from './settlement';
 export * from './totp';
 export * from './providers';
+export * from './fx';
+export * from './business-association';
+export * from './audience-performance';
+export * from './onboarding';

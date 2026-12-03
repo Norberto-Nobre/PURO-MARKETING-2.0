@@ -246,7 +246,6 @@ describe('fluxo do cliente via API: perfil → criativo → 2 passos → pagamen
     expect(
       (
         await c.patch(`/api/campaigns/${camp.body.id}`, {
-          placements: ['FACEBOOK', 'INSTAGRAM'],
           objective: 'MESSAGES',
           format: 'IMAGE',
           creativeSource: 'NEW',
@@ -265,8 +264,6 @@ describe('fluxo do cliente via API: perfil → criativo → 2 passos → pagamen
           startDate: start,
           endDate: addDays(start, 6),
           scheduleMode: 'AUTO',
-          geoMode: 'PROVINCE',
-          geoProvince: 'Luanda',
           dailyMinor: kzToMinor(1355),
         })
       ).status,

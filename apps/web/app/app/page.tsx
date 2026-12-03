@@ -17,6 +17,7 @@ import {
   StatusBadge,
 } from '@/components/ui';
 import { useApi } from '@/lib/api';
+import { SetupChecklist } from '@/components/onboarding';
 import { formatDate, formatKz, formatNumber } from '@/lib/utils';
 
 export default function Dashboard() {
@@ -56,6 +57,7 @@ export default function Dashboard() {
           Métricas de demonstração (modo mock): não representam resultados reais.
         </Alert>
       )}
+      <SetupChecklist />
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
         <Stat label="Saldo disponível" value={formatKz(wallet.data.availableMinor)} icon={Wallet} />
         <Stat
