@@ -35,12 +35,13 @@ export class ProfileController {
     const list = q
       ? searchBusinessTypes(String(q).slice(0, 60), [...catalog, ...(extra as any)], 15)
       : [...catalog, ...extra];
-    // Negócios já guardados (ex.: "Venda de batatas") aparecem na pesquisa para serem reutilizados.
+    // Negócios guardados (ex.: "Venda de batatas") só aparecem a outras organizações DEPOIS de validados por um
+    // administrador (CONFIRMED): descrições particulares escritas por clientes nunca são expostas sem revisão.
     const nq = q ? normalizeBusinessLabel(String(q).slice(0, 60)) : '';
     const saved =
       nq.length >= 3
         ? await this.db.businessAssociation.findMany({
-            where: { normalized: { contains: nq }, status: { not: 'REJECTED' }, templateSlug: { not: null } },
+            where: { normalized: { contains: nq }, status: 'CONFIRMED', templateSlug: { not: null } },
             orderBy: { usageCount: 'desc' },
             take: 5,
             select: { label: true, templateSlug: true },
@@ -181,7 +182,8 @@ export class ProfileController {
       suggestedTypeSlug: data.suggestedTypeSlug,
       association: a
         ? {
-            label: a.label,
+            // O texto devolvido é sempre o do próprio cliente (nunca o rótulo escrito por outra organização).
+            label: b.businessTypeOther,
             templateSlug: a.templateSlug,
             status: a.status,
             reused: a.reused,

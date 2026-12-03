@@ -69,8 +69,10 @@ interface Ctx {
   restart: () => Promise<void>;
   next: () => void;
   back: () => void;
-  skip: () => void;
+  skip: () => Promise<void>;
   reload: () => void;
+  saving: boolean;
+  saveError: string | null;
 }
 const OnboardingCtx = createContext<Ctx | null>(null);
 export const useOnboarding = () => useContext(OnboardingCtx);
@@ -80,6 +82,8 @@ export function OnboardingProvider({ children }: { children: React.ReactNode }) 
   const [state, setState] = useState<State | null>(null);
   const [active, setActive] = useState(false);
   const [index, setIndex] = useState(0);
+  const [saving, setSaving] = useState(false);
+  const [saveError, setSaveError] = useState<string | null>(null);
   const autoTried = useRef<string | null>(null);
   const path = usePathname();
 
@@ -109,14 +113,20 @@ export function OnboardingProvider({ children }: { children: React.ReactNode }) 
     }
   }, [state, orgId, path, me]);
 
-  const save = useCallback(
-    (b: Record<string, unknown>) =>
-      api
-        .put<State>('/onboarding', b)
-        .then(setState)
-        .catch(() => undefined),
-    [],
-  );
+  /** Grava no servidor e devolve se ficou guardado (o erro é mostrado no cartão do tutorial). */
+  const save = useCallback(async (b: Record<string, unknown>): Promise<boolean> => {
+    setSaving(true);
+    try {
+      setState(await api.put<State>('/onboarding', b));
+      setSaveError(null);
+      return true;
+    } catch {
+      setSaveError('Não foi possível guardar o progresso. Verifique a ligação e tente de novo.');
+      return false;
+    } finally {
+      setSaving(false);
+    }
+  }, []);
 
   const value = useMemo<Ctx>(
     () => ({
@@ -124,7 +134,10 @@ export function OnboardingProvider({ children }: { children: React.ReactNode }) 
       active,
       index,
       reload,
+      saving,
+      saveError,
       start: () => {
+        setSaveError(null);
         setIndex(0);
         setActive(true);
       },
@@ -137,8 +150,7 @@ export function OnboardingProvider({ children }: { children: React.ReactNode }) 
       next: () => {
         const done = [...new Set([...(state?.tutorial.completedSteps ?? []), TOUR_STEPS[index].key])];
         if (index >= TOUR_STEPS.length - 1) {
-          setActive(false);
-          save({ completedSteps: done, completed: true });
+          save({ completedSteps: done, completed: true }).then((ok) => ok && setActive(false));
         } else {
           setIndex(index + 1);
           save({ completedSteps: done, currentStep: TOUR_STEPS[index + 1].key });
@@ -150,12 +162,12 @@ export function OnboardingProvider({ children }: { children: React.ReactNode }) 
           save({ currentStep: TOUR_STEPS[index - 1].key });
         }
       },
-      skip: () => {
-        setActive(false);
-        save({ dismissed: true, currentStep: TOUR_STEPS[index].key });
+      // Só fecha depois de o servidor confirmar; se falhar, o cartão fica aberto com o erro (evita reaparecer).
+      skip: async () => {
+        if (await save({ dismissed: true, currentStep: TOUR_STEPS[index].key })) setActive(false);
       },
     }),
-    [state, active, index, reload, save],
+    [state, active, index, reload, save, saving, saveError],
   );
   return <OnboardingCtx.Provider value={value}>{children}</OnboardingCtx.Provider>;
 }
@@ -192,6 +204,7 @@ export function OnboardingTour() {
         <button
           type="button"
           onClick={ctx.skip}
+          disabled={ctx.saving}
           className="rounded p-1 text-slate-400 hover:bg-slate-100"
           aria-label="Fechar tutorial"
         >
@@ -202,18 +215,23 @@ export function OnboardingTour() {
         {step.title} {done && <CheckCircle2 className="inline h-4 w-4 text-emerald-500" aria-label="feito" />}
       </h2>
       <p className="mt-2 text-sm leading-relaxed text-slate-600">{step.text}</p>
+      {ctx.saveError && (
+        <p role="alert" className="mt-3 rounded-lg bg-red-50 px-3 py-2 text-xs text-red-700">
+          {ctx.saveError}
+        </p>
+      )}
       <Link href={step.href} className="mt-3 inline-block text-sm font-medium text-brand-600 hover:underline">
         Abrir esta página
       </Link>
       <div className="mt-5 flex items-center gap-2">
-        <Button variant="ghost" size="sm" onClick={ctx.skip}>
+        <Button variant="ghost" size="sm" onClick={ctx.skip} loading={ctx.saving}>
           Saltar tutorial
         </Button>
         <div className="ml-auto flex gap-2">
           <Button variant="secondary" size="sm" onClick={ctx.back} disabled={ctx.index === 0}>
             Anterior
           </Button>
-          <Button size="sm" onClick={ctx.next}>
+          <Button size="sm" onClick={ctx.next} disabled={ctx.saving}>
             {ctx.index === TOUR_STEPS.length - 1 ? 'Concluir' : 'Seguinte'}
           </Button>
         </div>

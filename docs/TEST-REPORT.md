@@ -2,13 +2,13 @@
 
 ## Requisitos da última reunião (2026-12-03) — estado actual
 
-| Etapa                                                       | Resultado                                                                                  |
-| ----------------------------------------------------------- | ------------------------------------------------------------------------------------------ |
-| Lint, formato, typecheck, build (pacotes, API, worker, web) | ✅                                                                                         |
-| Unitários (Vitest 4)                                        | ✅ **136/136** (+27: catálogo/associação, motor de públicos, FX, config Meta, publicações) |
-| Integração em MySQL real (`pm2_test`)                       | ✅ **72/72** (+9 em `meeting-requirements.int.test.ts`)                                    |
-| E2E Playwright (`flow.spec` 7 + `personas.spec` 10)         | ✅ **17/17**                                                                               |
-| CI GitHub Actions                                           | matriz MySQL 8.0 e 8.4 (ver o PR empilhado)                                                |
+| Etapa                                                       | Resultado                                                                                                  |
+| ----------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------- |
+| Lint, formato, typecheck, build (pacotes, API, worker, web) | ✅                                                                                                         |
+| Unitários (Vitest 4)                                        | ✅ **138/138** (+29: catálogo/associação, motor de públicos, FX, config Meta, adaptador Meta, publicações) |
+| Integração em MySQL real (`pm2_test`)                       | ✅ **74/74** (+11 em `meeting-requirements.int.test.ts`)                                                   |
+| E2E Playwright (`flow.spec` 7 + `personas.spec` 10)         | ✅ **17/17**                                                                                               |
+| CI GitHub Actions                                           | matriz MySQL 8.0 e 8.4 (ver o PR empilhado)                                                                |
 
 Novos testes: Angola automática e segmentação do cliente ignorada; associação "Venda de batatas" → Supermercado,
 reutilização por outra empresa, histórico imutável e revisão humana; versionamento (nova versão do modelo não altera
@@ -19,6 +19,24 @@ DEMO, isolamento entre organizações); uma autorização activa por plataforma 
 versionada única, auditada, não altera outras moedas); validação das 5 variáveis Meta (ACTIVE recusado).
 
 Defeito real encontrado pelos E2E e corrigido: um rascunho novo com uma só Página saltava o ecrã preparatório.
+
+### Verificação para integração do PR #3 (após o PR #2 no `main`)
+
+Problemas encontrados e corrigidos:
+
+1. **Privacidade das descrições de negócio:** a pesquisa mostrava a outras empresas descrições ainda não revistas
+   (AUTO_ASSOCIATED). Agora só aparecem depois de confirmadas por um administrador (CONFIRMED) e a resposta ao
+   cliente devolve sempre o seu próprio texto. Testes: integração (invisível antes, visível depois da confirmação) e E2E.
+2. **"Saltar tutorial":** fechava antes de a gravação terminar e ignorava erros. Agora espera pela confirmação do
+   servidor; se falhar, o cartão fica aberto com mensagem de erro. Teste E2E com a gravação interrompida.
+3. **Públicos existentes sem Angola:** não havia forma de os actualizar em massa. Novo "Aplicar Angola" (nova versão
+   publicada, motivo auditado, idempotente); campanha submetida antes mantém o público congelado. Teste de integração.
+4. **Várias empresas:** um rascunho aceitava uma Página de outra empresa do mesmo utilizador (a publicação já a
+   recusava). Agora é recusada no rascunho (`PAGE_NOT_AUTHORIZED`). Teste de integração com duas empresas do mesmo
+   utilizador (perfil, ligações, Páginas, publicações, tutorial e campanhas isolados).
+5. **Variáveis Meta:** `META_BUSINESS_MANAGER_ID` e `META_CAMPAIGN_DEFAULT_STATUS` eram validadas mas não usadas pelo
+   adaptador. Agora a descoberta de contas usa o Business Manager e o estado inicial (só PAUSED) é aplicado. Testes
+   unitários; documentação em `INTEGRATIONS-META.md`, `DEPLOY-HOSTINGER-CLOUDPANEL.md`, `HOMOLOGACAO-META.md`.
 
 ## Execução da auditoria (2026-12-02)
 

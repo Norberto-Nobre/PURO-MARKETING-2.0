@@ -51,7 +51,7 @@
 4. **Valid OAuth Redirect URIs:** `https://DOMINIO/api/integrations/meta/callback` (= `FB_REDIRECT_URI`).
 5. **App Review / Advanced Access** para as permissões acima e para `ads_management`/`ads_read` (o System User da agência opera contas de terceiros).
 6. **System User da Puro Marketing** (Business Settings → Users → System users): atribuir a cada um as **contas de anúncios** (uma por anunciante) e as **Páginas/IG partilhados** pelos clientes; gerar token com `ads_management`, `ads_read`, `business_management` → `META_SYSTEM_USER_TOKEN`.
-7. Ambiente: `META_PROVIDER_MODE=real`, `META_GRAPH_API_VERSION=vNN.N`, `AD_PUBLICATION_ENABLED=false`, `META_PUBLICATION_ENABLED=false`.
+7. Ambiente: `META_PROVIDER_MODE=real`, `META_GRAPH_API_VERSION=vNN.N`, `AD_PUBLICATION_ENABLED=false`, `META_PUBLICATION_ENABLED=false`, `META_CAMPAIGN_DEFAULT_STATUS=PAUSED` e, se a descoberta de contas deve usar o Business Manager, `META_BUSINESS_MANAGER_ID`.
 8. **Cotação:** Admin → Financeiro → registar a taxa AOA/moeda da conta (ex. USD) com fonte e validade.
 
 ## 5. Roteiro de testes de homologação (sem veiculação)

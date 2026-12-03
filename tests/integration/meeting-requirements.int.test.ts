@@ -43,17 +43,37 @@ describe('negócios não registados: associação automática, guardar e reutili
     await a.c.put('/api/business-profile', outro('Venda de batatas'));
     expect(await prisma.businessAssociation.count()).toBe(1);
 
-    // Outra empresa encontra o negócio na pesquisa e reutiliza-o.
+    // Privacidade: antes da validação administrativa, outra empresa NÃO vê a descrição escrita pelo cliente.
     const b = await registerAndLogin(app);
-    const search = await b.c.get('/api/business-types?q=batatas');
+    const before = await b.c.get('/api/business-types?q=batatas');
+    expect(before.status).toBe(200);
+    expect(before.body.saved).toEqual([]);
+    expect(JSON.stringify(before.body)).not.toContain('Venda de batatas');
+
+    // Mesmo reutilizando a associação, a resposta devolve o texto da própria empresa, não o da outra.
+    const r2 = await b.c.put('/api/business-profile', outro('venda de BATATAS'));
+    expect(r2.body.association).toMatchObject({
+      templateSlug: 'supermercado',
+      reused: true,
+      label: 'venda de BATATAS',
+    });
+
+    // Depois de o admin confirmar, o negócio passa a aparecer na pesquisa de outras empresas.
+    const { c: admin } = await makeAdmin(app);
+    const pending = await prisma.businessAssociation.findFirstOrThrow();
+    const conf = await admin.post(`/api/admin/business-associations/${pending.id}/review`, {
+      action: 'CONFIRM',
+      reason: 'Descrição genérica, sem dados pessoais',
+    });
+    expect(conf.status).toBe(200);
+    const c = await registerAndLogin(app);
+    const search = await c.c.get('/api/business-types?q=batatas');
     expect(search.body.saved).toEqual([
       expect.objectContaining({ label: 'Venda de batatas', templateSlug: 'supermercado' }),
     ]);
-    const r2 = await b.c.put('/api/business-profile', outro('venda de BATATAS'));
-    expect(r2.body.association).toMatchObject({ templateSlug: 'supermercado', reused: true });
     const assoc = await prisma.businessAssociation.findFirstOrThrow({ include: { history: true } });
     expect(assoc.usageCount).toBe(2);
-    expect(assoc.history.map((h) => h.event).sort()).toEqual(['CREATED', 'REUSED']);
+    expect(assoc.history.map((h) => h.event).sort()).toEqual(['CONFIRMED', 'CREATED', 'REUSED']);
 
     // A próxima campanha usa o público associado (versão do modelo congelada).
     const opts = await b.c.get('/api/campaigns/options');
@@ -334,5 +354,145 @@ describe('META_EXCHANGE_RATE_AOA_PER_USD: recurso controlado com cotação versi
     expect(again!.id).toBe(q!.id); // cotação válida prevalece sobre a configuração
     expect(await resolveFxQuote(prisma, 'EUR', future, '950')).toBeNull();
     expect(await prisma.auditLog.count({ where: { action: 'fx.quote_from_config' } })).toBe(1);
+  });
+});
+
+describe('públicos existentes recebem localização Angola por nova versão', () => {
+  it('apply-angola publica nova versão COUNTRY sem alterar campanhas já submetidas', async () => {
+    const { c: admin } = await makeAdmin(app);
+    // Público publicado ainda com localização provincial (estado anterior à reunião).
+    const rest = (await admin.get('/api/admin/audiences')).body.find((t: any) => t.slug === 'restaurante');
+    const prov = await admin.post('/api/admin/audiences', { ...rest.data, geoMode: 'PROVINCE' });
+    expect(
+      (await admin.post('/api/admin/audiences/restaurante/publish', { versionId: prov.body.versionId }))
+        .status,
+    ).toBe(200);
+
+    const ctx = await makeOrg({ balanceKz: 50000 });
+    const submit = async (key: string) => {
+      const c = await draftCampaign(ctx.org.id, ctx.user.id, ctx.creative.id);
+      const r = await submitCampaign(
+        prisma,
+        {
+          organizationId: ctx.org.id,
+          campaignId: c.id,
+          userId: ctx.user.id,
+          expectedTotalMinor: TOTAL_7D,
+          idempotencyKey: key + c.id,
+        },
+        noIntent,
+      );
+      return prisma.campaignVersion.findUniqueOrThrow({ where: { id: r.versionId } });
+    };
+    const old = await submit('ang-old-');
+    expect((old.audiencePayload as any).geo.mode).toBe('PROVINCE');
+
+    // Exige confirmação explícita e justificação.
+    expect((await admin.post('/api/admin/audiences/apply-angola', { reason: 'Reunião' })).status).toBe(400);
+    const r = await admin.post('/api/admin/audiences/apply-angola', {
+      confirm: true,
+      reason: 'Reunião: Angola por defeito',
+    });
+    expect(r.status).toBe(200);
+    expect(r.body.updated).toEqual([
+      expect.objectContaining({ slug: 'restaurante', previousGeoMode: 'PROVINCE' }),
+    ]);
+    expect(r.body.skipped.length).toBeGreaterThan(0);
+    expect(await prisma.auditLog.count({ where: { action: 'audience.angola_applied' } })).toBe(1);
+
+    // A versão PROVINCE mantém-se intacta (histórico) e a campanha anterior não muda.
+    const provRow = await prisma.audienceTemplateVersion.findUniqueOrThrow({
+      where: { id: prov.body.versionId },
+    });
+    expect((provRow.data as any).geoMode).toBe('PROVINCE');
+    const oldAfter = await prisma.campaignVersion.findUniqueOrThrow({ where: { id: old.id } });
+    expect(oldAfter.audiencePayload).toEqual(old.audiencePayload);
+    expect(oldAfter.audienceTemplateVersionId).toBe(old.audienceTemplateVersionId);
+
+    // A próxima submissão usa a nova versão (Angola, todo o país).
+    const next = await submit('ang-new-');
+    expect((next.audiencePayload as any).geo).toEqual({ mode: 'COUNTRY', country: 'AO' });
+    expect(next.audienceTemplateVersionId).not.toBe(old.audienceTemplateVersionId);
+
+    // Idempotente: nada mais para actualizar.
+    const again = await admin.post('/api/admin/audiences/apply-angola', {
+      confirm: true,
+      reason: 'Repetição',
+    });
+    expect(again.body.updated).toEqual([]);
+  });
+});
+
+describe('várias empresas por utilizador: dados e contas isolados', () => {
+  it('o mesmo utilizador gere duas empresas independentes sem mistura de perfil, contas, tutorial ou campanhas', async () => {
+    const u = await registerAndLogin(app);
+    const org1 = u.orgId;
+    const created = await u.c.post('/api/organizations', { name: 'Segunda Empresa Lda' });
+    expect(created.status).toBeLessThan(300);
+    const org2 = created.body.id as string;
+    expect(org2).toBeTruthy();
+    expect(org2).not.toBe(org1);
+    const orgs = await u.c.get('/api/organizations');
+    expect(orgs.body.map((o: any) => o.id).sort()).toEqual([org1, org2].sort());
+
+    // Empresa 1: perfil, ligação Meta, tutorial e campanha.
+    u.c.orgId = org1;
+    await u.c.put('/api/business-profile', outro('Venda de batatas'));
+    expect((await u.c.post('/api/integrations/meta/connect')).status).toBe(200);
+    await u.c.put('/api/onboarding', { dismissed: true });
+    const page1 = (await u.c.get('/api/campaigns/options')).body.assets.find(
+      (x: any) => x.type === 'FB_PAGE',
+    );
+    const camp1 = await u.c.post('/api/campaigns', { name: 'Campanha E1', pageAssetId: page1.id });
+    expect(camp1.status).toBeLessThan(300);
+
+    // Empresa 2: começa vazia e independente.
+    u.c.orgId = org2;
+    const p2 = await u.c.get('/api/business-profile');
+    expect(p2.body.organization.id).toBe(org2);
+    expect(p2.body.profile).toBeNull();
+    const opts2 = await u.c.get('/api/campaigns/options');
+    expect(opts2.body.assets).toEqual([]);
+    expect((await u.c.get(`/api/integrations/meta/posts?pageAssetId=${page1.id}`)).body).toMatchObject({
+      available: false,
+      items: [],
+    });
+    expect((await u.c.get('/api/onboarding')).body.autoStart).toBe(true);
+    expect((await u.c.get(`/api/campaigns/${camp1.body.id}`)).status).toBe(404);
+    expect((await u.c.get('/api/campaigns')).body.items ?? []).toEqual([]);
+    // Não pode usar a Página da empresa 1 numa campanha da empresa 2.
+    const cross = await u.c.post('/api/campaigns', { name: 'Cruzada', pageAssetId: page1.id });
+    expect(cross.status).toBe(422);
+    expect(cross.body.code).toBe('PAGE_NOT_AUTHORIZED');
+    const own = await u.c.post('/api/campaigns', { name: 'Própria' });
+    expect((await u.c.patch(`/api/campaigns/${own.body.id}`, { pageAssetId: page1.id })).status).toBe(422);
+
+    // Ligação própria na empresa 2 (a autorização activa da empresa 1 não bloqueia nem é reutilizada).
+    await u.c.put('/api/business-profile', { ...outro('Loja de roupa'), tradeName: 'Segunda Empresa' });
+    expect((await u.c.post('/api/integrations/meta/connect')).status).toBe(200);
+    const page2 = (await u.c.get('/api/campaigns/options')).body.assets.find(
+      (x: any) => x.type === 'FB_PAGE',
+    );
+    expect(page2.id).not.toBe(page1.id);
+    expect(await prisma.connectedAccount.count({ where: { organizationId: org1 } })).toBe(1);
+    expect(await prisma.connectedAccount.count({ where: { organizationId: org2 } })).toBe(1);
+
+    // Desligar na empresa 2 não afecta a empresa 1.
+    await u.c.post('/api/integrations/meta/disconnect');
+    u.c.orgId = org1;
+    const back = await u.c.get('/api/campaigns/options');
+    expect(back.body.assets.map((a: any) => a.id)).toContain(page1.id);
+    const p1 = await u.c.get('/api/business-profile');
+    expect(p1.body.profile).toMatchObject({
+      tradeName: 'Negócio Novo',
+      businessTypeOther: 'Venda de batatas',
+    });
+    expect((await u.c.get(`/api/campaigns/${camp1.body.id}`)).status).toBe(200);
+    expect((await u.c.get('/api/onboarding')).body.autoStart).toBe(false);
+
+    // Uma empresa a que o utilizador não pertence continua inacessível.
+    const stranger = await registerAndLogin(app);
+    u.c.orgId = stranger.orgId;
+    expect((await u.c.get('/api/business-profile')).status).toBe(403);
   });
 });

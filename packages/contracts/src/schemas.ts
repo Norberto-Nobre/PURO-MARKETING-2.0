@@ -217,6 +217,26 @@ export const audienceTemplateUpsertSchema = z.object({
   providerRules: z.record(z.string(), z.unknown()).default({}),
 });
 
+/**
+ * Aplica a localização Angola (todo o país) a públicos já existentes criando NOVAS versões publicadas.
+ * As versões antigas e os payloads congelados nas campanhas já submetidas não são alterados.
+ */
+export const audienceApplyAngolaSchema = z.object({
+  confirm: z.literal(true),
+  reason: z.string().trim().min(5).max(500),
+  /** Opcional: limitar a estes públicos; por defeito todos os publicados que ainda não usam COUNTRY. */
+  slugs: z
+    .array(
+      z
+        .string()
+        .trim()
+        .max(80)
+        .regex(/^[a-z0-9-]+$/),
+    )
+    .max(200)
+    .optional(),
+});
+
 /** Revisão humana de um negócio associado automaticamente (reunião 03:53–05:57). */
 export const businessAssociationReviewSchema = z
   .object({

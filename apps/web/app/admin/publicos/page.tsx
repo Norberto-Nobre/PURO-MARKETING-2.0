@@ -39,18 +39,40 @@ export default function Publicos() {
       setToast({ m: e instanceof ApiError ? e.message : 'Erro', t: 'error' });
     }
   };
+  const nonCountry = (data ?? []).filter((t) => t.status === 'PUBLISHED' && t.data?.geoMode !== 'COUNTRY');
+  const applyAngola = () => {
+    if (
+      !window.confirm(
+        `Criar e publicar uma nova versão com Angola (todo o país) para ${nonCountry.length} público(s)? As campanhas já submetidas mantêm a segmentação congelada.`,
+      )
+    )
+      return;
+    const reason = window.prompt('Motivo (auditado):');
+    if (!reason || reason.trim().length < 5) return;
+    act(
+      () => api.post('/admin/audiences/apply-angola', { confirm: true, reason }),
+      'Novas versões publicadas com localização Angola.',
+    );
+  };
   return (
     <>
       <PageHeader
         title="PM Audience Engine"
         description={`${data!.length} modelos versionados. Localização por defeito: Angola (todo o país). Interesses e locais externos só são usados depois de validados pela API oficial — nunca IDs inventados.`}
         actions={
-          <Input
-            aria-label="Filtrar"
-            placeholder="Filtrar"
-            value={q}
-            onChange={(e) => setQ(e.target.value)}
-          />
+          <div className="flex flex-wrap gap-2">
+            {nonCountry.length > 0 && (
+              <Button variant="secondary" onClick={applyAngola}>
+                Aplicar Angola ({nonCountry.length})
+              </Button>
+            )}
+            <Input
+              aria-label="Filtrar"
+              placeholder="Filtrar"
+              value={q}
+              onChange={(e) => setQ(e.target.value)}
+            />
+          </div>
         }
       />
       <AudienceTabs />

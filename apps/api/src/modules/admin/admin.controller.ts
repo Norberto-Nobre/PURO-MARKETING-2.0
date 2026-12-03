@@ -9,6 +9,7 @@ import {
   adAccountMapSchema,
   adjustmentSchema,
   adminDecisionSchema,
+  audienceApplyAngolaSchema,
   audiencePerformanceQuerySchema,
   audienceTemplateUpsertSchema,
   businessAssociationReviewSchema,
@@ -1179,6 +1180,64 @@ export class AdminController {
       }),
     );
     return { ok: true };
+  }
+
+  /**
+   * Localização Angola para públicos existentes: cria e publica uma nova versão (geoMode COUNTRY) de cada público
+   * publicado que ainda use PROVINCE/NEARBY. Não edita versões anteriores; campanhas já submetidas mantêm o payload
+   * congelado — só as próximas submissões usam a nova versão.
+   */
+  @RequirePermissions('audience.manage')
+  @HttpCode(200)
+  @Post('audiences/apply-angola')
+  async applyAngola(@CurrentUser() u: AuthUser, @Body(Z(audienceApplyAngolaSchema)) b: any) {
+    const templates = await this.db.audienceTemplate.findMany({
+      where: { status: 'PUBLISHED', ...(b.slugs?.length ? { slug: { in: b.slugs } } : {}) },
+      orderBy: { slug: 'asc' },
+    });
+    const updated: { slug: string; version: number; previousGeoMode: string }[] = [];
+    const skipped: string[] = [];
+    for (const t of templates) {
+      const cur = t.currentVersionId
+        ? await this.db.audienceTemplateVersion.findUnique({ where: { id: t.currentVersionId } })
+        : null;
+      const data = (cur?.data ?? null) as Record<string, unknown> | null;
+      if (!data || (data.geoMode ?? 'COUNTRY') === 'COUNTRY') {
+        skipped.push(t.slug);
+        continue;
+      }
+      await this.db.$transaction(async (tx) => {
+        const last = await tx.audienceTemplateVersion.findFirst({
+          where: { templateId: t.id },
+          orderBy: { version: 'desc' },
+        });
+        const v = await tx.audienceTemplateVersion.create({
+          data: {
+            templateId: t.id,
+            version: (last?.version ?? 0) + 1,
+            data: { ...data, geoMode: 'COUNTRY', geoRadiusKm: null } as any,
+            createdById: u.id,
+            publishedAt: new Date(),
+          },
+        });
+        await tx.audienceTemplate.update({ where: { id: t.id }, data: { currentVersionId: v.id } });
+        await audit(tx, {
+          actorType: 'ADMIN',
+          actorUserId: u.id,
+          action: 'audience.angola_applied',
+          targetType: 'audience_template',
+          targetId: t.id,
+          data: {
+            reason: b.reason,
+            fromVersion: cur!.version,
+            version: v.version,
+            previousGeoMode: data.geoMode,
+          },
+        });
+        updated.push({ slug: t.slug, version: v.version, previousGeoMode: String(data.geoMode) });
+      });
+    }
+    return { ok: true, updated, skipped };
   }
 
   @RequirePermissions('audience.manage')

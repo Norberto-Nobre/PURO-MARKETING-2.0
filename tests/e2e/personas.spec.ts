@@ -350,6 +350,14 @@ test.describe.serial('requisitos da reunião', () => {
     await expect(page.getByRole('dialog', { name: 'O seu negócio' })).toBeVisible();
     // Lista de configuração calculada a partir de dados reais.
     await expect(page.getByRole('list', { name: 'Configuração inicial' })).toBeVisible();
+    // Falha de gravação: o cartão continua aberto e mostra o erro (não fecha sem o servidor confirmar).
+    await page.route('**/api/onboarding', (r) =>
+      r.request().method() === 'PUT' ? r.abort('failed') : r.continue(),
+    );
+    await page.getByRole('button', { name: 'Saltar tutorial' }).click();
+    await expect(page.getByRole('alert').filter({ hasText: 'Não foi possível guardar' })).toBeVisible();
+    await expect(page.getByRole('dialog', { name: 'O seu negócio' })).toBeVisible();
+    await page.unroute('**/api/onboarding');
     const savedSkip = page.waitForResponse(
       (r) => r.url().endsWith('/api/onboarding') && r.request().method() === 'PUT' && r.ok(),
     );
@@ -386,9 +394,9 @@ test.describe.serial('requisitos da reunião', () => {
     await expect(page.getByText(/associado ao público «Supermercado»/)).toBeVisible();
     await page.reload();
     await expect(page.getByText('Negócio associado automaticamente')).toBeVisible();
-    // Outra empresa encontra o negócio guardado na pesquisa
+    // Privacidade: a descrição particular só aparece na pesquisa depois de validada por um administrador
     await page.getByLabel('Pesquisar tipo de negócio').fill('batat');
-    await expect(page.getByRole('button', { name: /Venda de batatas/ })).toBeVisible();
+    await expect(page.getByRole('button', { name: /Venda de batatas/ })).toHaveCount(0);
   });
 
   test('admin: Desempenho dos Públicos e Negócios associados', async ({ page }) => {

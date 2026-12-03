@@ -117,12 +117,28 @@ export function materialDiff(a: Partial<CampaignDraft>, b: Partial<CampaignDraft
   return MATERIAL_FIELDS.filter((k) => JSON.stringify(a[k] ?? null) !== JSON.stringify(b[k] ?? null));
 }
 
+/** A Página escolhida tem de pertencer à própria organização e estar autorizada (isolamento entre empresas). */
+async function assertOwnPage(tx: Tx, organizationId: string, pageAssetId?: string | null) {
+  if (!pageAssetId) return;
+  const ok = await tx.platformAsset.findFirst({
+    where: { id: pageAssetId, organizationId, type: 'FB_PAGE', status: 'AUTHORIZED' },
+    select: { id: true },
+  });
+  if (!ok)
+    throw new DomainError(
+      'PAGE_NOT_AUTHORIZED',
+      'A Página escolhida não está autorizada nesta empresa. Ligue a conta e escolha uma Página desta empresa.',
+      422,
+    );
+}
+
 export async function createDraft(
   db: PrismaClient,
   p: { organizationId: string; userId: string; draft: CampaignDraft },
 ) {
   const draft = campaignDraftSchema.parse(p.draft);
   return db.$transaction(async (tx) => {
+    await assertOwnPage(tx, p.organizationId, draft.pageAssetId);
     const c = await tx.campaign.create({
       data: {
         organizationId: p.organizationId,
@@ -168,6 +184,9 @@ export async function updateDraft(
       );
     }
     const cur = await tx.campaignVersion.findUniqueOrThrow({ where: { id: c.currentVersionId! } });
+    // Só valida quando a Página muda (uma Página entretanto revogada é tratada na publicação, sem bloquear o autosave).
+    if ('pageAssetId' in patch && patch.pageAssetId !== (cur.data as CampaignDraft).pageAssetId)
+      await assertOwnPage(tx, p.organizationId, patch.pageAssetId);
     const merged = { ...(cur.data as CampaignDraft), ...patch };
     const frozen = c.submittedVersionId === cur.id || c.approvedVersionId === cur.id;
     if (frozen) {
