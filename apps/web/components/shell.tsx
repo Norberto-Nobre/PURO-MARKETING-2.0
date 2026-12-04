@@ -292,7 +292,7 @@ export function Shell({
   );
 
   const roundBtn =
-    'relative flex h-12 w-12 shrink-0 items-center justify-center rounded-full border border-ink-200 bg-white text-ink-600 transition hover:border-primary-200 hover:text-primary-600';
+    'relative flex h-10 w-10 shrink-0 sm:h-12 sm:w-12 items-center justify-center rounded-full border border-ink-200 bg-white text-ink-600 transition hover:border-primary-200 hover:text-primary-600';
 
   return (
     <div className="min-h-screen bg-surface lg:pl-[280px] xl:pl-[318px]">
@@ -304,7 +304,7 @@ export function Shell({
         </div>
       )}
       <header className="sticky top-0 z-20 border-b border-ink-100 bg-white">
-        <div className="flex min-h-[4.5rem] items-center gap-3 px-4 py-3 sm:px-6 lg:min-h-[6.3rem] lg:px-10">
+        <div className="flex min-h-[4.5rem] items-center gap-2 px-3 sm:gap-3 sm:px-4 py-3 sm:px-6 lg:min-h-[6.3rem] lg:px-10">
           <button
             className="-ml-1 rounded-lg p-2 text-ink-600 hover:bg-ink-50 lg:hidden"
             onClick={() => setOpen(true)}
@@ -323,11 +323,11 @@ export function Shell({
             </div>
           )}
           {area === 'admin' && <div className="hidden flex-1 md:block" />}
-          <div className="ml-auto flex items-center gap-2 sm:gap-3">
+          <div className="ml-auto flex min-w-0 items-center gap-1.5 sm:gap-3">
             {area === 'client' && me.organizations.length > 0 && (
               <div className="relative">
                 <button
-                  className="flex max-w-[44vw] items-center gap-2 rounded-xl px-2.5 py-2 text-sm font-semibold text-ink-800 hover:bg-ink-50 sm:max-w-[220px]"
+                  className="flex max-w-[34vw] items-center gap-1.5 rounded-xl px-2 py-2 text-sm font-semibold text-ink-800 hover:bg-ink-50 sm:max-w-[220px]"
                   onClick={() => setOrgMenu((v) => !v)}
                   aria-haspopup="listbox"
                   aria-expanded={orgMenu}
