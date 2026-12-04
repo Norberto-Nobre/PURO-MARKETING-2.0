@@ -68,3 +68,24 @@
 | M8  | Sincronização (worker)                                                                                            | —              | `effective_status`, motivo de revisão e Insights importados sem duplicar                        |
 | M9  | Apagar manualmente os objectos de teste no Gestor de Anúncios                                                     | —              | —                                                                                               |
 | M10 | **Só com autorização explícita:** `META_PUBLICATION_ENABLED=true` numa campanha de valor mínimo                   | `true`/`true`  | activação após revalidação; acompanhar revisão, gasto e guarda de orçamento (pausa a 95 %)      |
+
+## 6. Homologação real em `demo.puro-marketing.com` (procedimento do operador)
+
+> Estado: **PENDENTE**. Este procedimento é executado pelo operador no servidor de homologação; nada disto foi executado a partir do repositório nem do GitHub Actions. Valores reais apenas em `/home/pm20-demo/pm2.env` (nunca no Git, chat, capturas ou logs). Não contornar App Review nem Business Verification.
+
+**Pré-requisitos:** §4 concluída; `META_PROVIDER_MODE=real`, `META_CAMPAIGN_DEFAULT_STATUS=PAUSED`, `AD_PUBLICATION_ENABLED=false`, `META_PUBLICATION_ENABLED=false`; Redirect URI `https://demo.puro-marketing.com/api/integrations/meta/callback` registada na app (o URL exacto é apresentado em Admin → Integrações); cotação AOA/USD registada em Admin → Financeiro.
+
+1. **OAuth real** — com um utilizador cliente de teste, _Vincular contas_ → autorizar a Página/IG da própria Puro Marketing. Esperado: activos listados, permissões em falta indicadas, token guardado cifrado (nunca exibido).
+2. **Leitura** — Admin → Contas → _Importar contas Meta_. Esperado: conta de anúncios com moeda, fuso e `account_status` lidos da API.
+3. **Campanha de teste pelo fluxo normal** — cliente cria a campanha com o nome `PM20-HOMOLOGACAO-AAAAMMDD-XXXX` (data do dia + 4 caracteres do ID interno), orçamento mínimo, período curto; paga pelo fluxo normal (carteira) e um administrador aprova (com MFA).
+4. **Criação em PAUSED** — só então, e só para este teste, definir `AD_PUBLICATION_ENABLED=true` no `pm2.env` e `pm2 restart pm20-demo-api pm20-demo-worker --update-env`. Reprocessar a publicação em Admin → Filas. Esperado: campaign → ad set → creative → ad criados com `status=PAUSED`; nome externo com etiqueta `[pm2-v1]`; **nada é activado**.
+5. **Verificação por leitura da API** (no servidor; token lido do ficheiro, nunca escrito na linha de comandos visível nem colado em lado nenhum):
+   ```bash
+   set -a; . /home/pm20-demo/pm2.env; set +a
+   curl -sG "https://graph.facebook.com/${META_GRAPH_API_VERSION}/<ID_CAMPANHA_EXTERNO>" \
+     --data-urlencode "fields=name,status,effective_status,objective,daily_budget,lifetime_budget" \
+     -H "Authorization: Bearer ${META_SYSTEM_USER_TOKEN}" | jq '{name,status,effective_status,objective}'
+   ```
+   Esperado: `status` e `effective_status` = `PAUSED`. Registar apenas o ID externo e o estado (sem tokens) no relatório.
+6. **Voltar a desligar** `AD_PUBLICATION_ENABLED=false` e reiniciar.
+7. **Activação — NUNCA automática.** Só se o operador confirmar por escrito, para esta campanha, os quatro dados: **campanha** (nome/ID), **orçamento**, **período** e **conta de anúncios**. Então: `META_PUBLICATION_ENABLED=true` temporariamente, activar em Admin → Campanhas (revalidação de saldo/aprovação/cotação), acompanhar revisão e gasto, e repor `false` no fim. Sem confirmação explícita a campanha permanece PAUSED e pode ser apagada no Gestor de Anúncios.
