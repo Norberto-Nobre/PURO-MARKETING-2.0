@@ -2,6 +2,28 @@
 
 Legenda de integrações: IMPLEMENTADA E TESTADA EM SANDBOX · TESTADA EM MOCK · CONFIGURADA MAS NÃO VERIFICADA · BLOQUEADA · NÃO DISPONÍVEL.
 
+## Restauração da identidade visual e preparação da homologação real (2026-12-04)
+
+Branch `claude/identidade-visual-homologacao-real`. Estados: **IMPLEMENTADO** · **TESTADO LOCALMENTE** · **TESTADO NO CI** · **HOMOLOGADO COM SERVIÇO REAL** · **PENDENTE**.
+
+| Item                                                                                               | Estado                                                      |
+| -------------------------------------------------------------------------------------------------- | ----------------------------------------------------------- |
+| Tokens da paleta oficial (5 cores), Tailwind remapeado, `brand:check` no CI                        | IMPLEMENTADO · TESTADO LOCALMENTE · TESTADO NO CI (ver PR)  |
+| `BrandLogo` azul/branco, favicon, ícones, Open Graph                                               | IMPLEMENTADO · TESTADO LOCALMENTE                           |
+| Login `/entrar` (+ `/login`), textos exactos, mostrar/ocultar, "Manter sessão iniciada"            | IMPLEMENTADO · TESTADO LOCALMENTE (E2E)                     |
+| Registo `/registar` (+ `/register`), Individual/Empresa, telemóvel +244 normalizado, consentimento | IMPLEMENTADO · TESTADO LOCALMENTE (unit + E2E)              |
+| Vídeo de fundo optimizado (MP4 faststart, WebM, móvel, poster) e alternativas                      | IMPLEMENTADO · TESTADO LOCALMENTE (E2E reduced-motion)      |
+| Dashboard do cliente (KPIs reais, Desempenho Semanal, IA, mensagens, plano, campanhas)             | IMPLEMENTADO · TESTADO LOCALMENTE                           |
+| Sidebar branca, cabeçalho com pesquisa/saldo/notificações/organização, página Empresas             | IMPLEMENTADO · TESTADO LOCALMENTE                           |
+| Administração com a mesma identidade (MFA obrigatório mantido)                                     | IMPLEMENTADO · TESTADO LOCALMENTE                           |
+| Responsivo 360–1920 px sem scroll horizontal                                                       | IMPLEMENTADO · TESTADO LOCALMENTE (E2E, 7 larguras)         |
+| Login com Google/Facebook                                                                          | PENDENTE — botões desactivados com motivo (não configurado) |
+| Gerador de criativos IA                                                                            | PENDENTE — fornecedor não configurado (indicado no cartão)  |
+| Ficheiros da demo (`ecosystem.demo.config.cjs`, `deploy/demo/*`), runbooks Meta/AppyPay            | IMPLEMENTADO                                                |
+| Instalação em `demo.puro-marketing.com`                                                            | PENDENTE — sem acesso ao VPS; comandos em DEPLOY §12        |
+| Meta: OAuth real, campanha `PM20-HOMOLOGACAO-…` em PAUSED                                          | PENDENTE (operador; HOMOLOGACAO-META §6)                    |
+| AppyPay: sandbox e uma cobrança GPO autorizada                                                     | PENDENTE (operador; HOMOLOGACAO-APPYPAY §4)                 |
+
 ## Fases
 
 | Fase                                                                                    | Estado                                                                                                                      | Notas                                                                                  |
