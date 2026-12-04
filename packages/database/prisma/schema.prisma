@@ -17,6 +17,8 @@ model User {
   id              String    @id @default(cuid())
   email           String    @unique @db.VarChar(190)
   name            String    @db.VarChar(120)
+  /// Telemóvel (WhatsApp) indicado no registo, normalizado em E.164 (+2449XXXXXXXX)
+  phone           String?   @db.VarChar(20)
   passwordHash    String    @map("password_hash") @db.VarChar(255)
   status          String    @default("ACTIVE") @db.VarChar(20) // ACTIVE | SUSPENDED
   emailVerifiedAt DateTime? @map("email_verified_at")
@@ -120,6 +122,8 @@ model UserRole {
 model Organization {
   id                 String    @id @default(cuid())
   name               String    @db.VarChar(160)
+  /// Tipo de conta escolhido no registo: INDIVIDUAL | COMPANY
+  accountType        String    @default("COMPANY") @map("account_type") @db.VarChar(20)
   status             String    @default("ACTIVE") @db.VarChar(20) // ACTIVE | SUSPENDED
   verificationStatus String    @default("UNVERIFIED") @map("verification_status") @db.VarChar(20) // UNVERIFIED | PENDING | VERIFIED | REJECTED
   riskLevel          String    @default("STANDARD") @map("risk_level") @db.VarChar(20)

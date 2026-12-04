@@ -10,6 +10,13 @@ const nextConfig = {
   reactStrictMode: true,
   poweredByHeader: false,
   transpilePackages: ['@pm2/contracts'],
+  // Compatibilidade com as rotas da versão anterior (redireccionamento seguro, só caminhos internos).
+  async redirects() {
+    return [
+      { source: '/login', destination: '/entrar', permanent: false },
+      { source: '/register', destination: '/registar', permanent: false },
+    ];
+  },
   async rewrites() {
     return [{ source: '/api/:path*', destination: `${API_INTERNAL_URL}/api/:path*` }];
   },

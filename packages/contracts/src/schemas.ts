@@ -23,13 +23,60 @@ const password = z
   .regex(/[A-Za-z]/, 'Inclua letras')
   .regex(/\d/, 'Inclua números');
 
-export const registerSchema = z.object({
-  name: z.string().trim().min(2).max(120),
-  email: z.string().trim().toLowerCase().email('E-mail inválido').max(190),
-  password,
-  organizationName: z.string().trim().min(2).max(160),
-  acceptTerms: z.literal(true, { error: 'É necessário aceitar os termos' }),
-});
+/** Tipos de conta no registo: Individual (a organização usa o nome da pessoa) ou Empresa. */
+export const AccountTypes = ['INDIVIDUAL', 'COMPANY'] as const;
+export type AccountType = (typeof AccountTypes)[number];
+
+/**
+ * Normaliza um telemóvel angolano para E.164 (+2449XXXXXXXX). Aceita 923000000, 923 000 000,
+ * +244 923 000 000, 00244…, com espaços, hífenes ou parênteses. Devolve null se não for válido.
+ */
+export function normalizeAoPhone(v: string | null | undefined): string | null {
+  if (!v) return null;
+  const d = v.replace(/[\s\-().]/g, '');
+  const m = d.match(/^(?:\+244|00244|244)?(9\d{8})$/);
+  return m ? `+244${m[1]}` : null;
+}
+
+const AO_PHONE_MSG = 'Número angolano inválido (ex.: 923 000 000)';
+export const aoPhoneE164 = z
+  .string()
+  .trim()
+  .max(30)
+  .refine((v) => normalizeAoPhone(v) !== null, AO_PHONE_MSG)
+  .transform((v) => normalizeAoPhone(v)!);
+
+const personName = (msg: string) => z.string().trim().min(2, msg).max(60);
+
+export const registerSchema = z
+  .object({
+    accountType: z.enum(AccountTypes).default('COMPANY'),
+    firstName: personName('Indique o primeiro nome').optional(),
+    lastName: personName('Indique o último nome').optional(),
+    /** Compatibilidade: nome completo num só campo. */
+    name: z.string().trim().min(2).max(120).optional(),
+    email: z.string().trim().toLowerCase().email('E-mail inválido').max(190),
+    phone: aoPhoneE164.optional(),
+    password,
+    organizationName: z.string().trim().min(2, 'Indique o nome da empresa').max(160).optional(),
+    acceptTerms: z.literal(true, {
+      error: 'É necessário aceitar os Termos de Serviço e a Política de Privacidade',
+    }),
+  })
+  .superRefine((v, ctx) => {
+    if (!v.name && !(v.firstName && v.lastName)) {
+      if (!v.firstName)
+        ctx.addIssue({ code: 'custom', path: ['firstName'], message: 'Indique o primeiro nome' });
+      if (!v.lastName) ctx.addIssue({ code: 'custom', path: ['lastName'], message: 'Indique o último nome' });
+    }
+    if (v.accountType === 'COMPANY' && !v.organizationName)
+      ctx.addIssue({ code: 'custom', path: ['organizationName'], message: 'Indique o nome da empresa' });
+  })
+  .transform((v) => {
+    const name = (v.name ?? `${v.firstName} ${v.lastName}`).slice(0, 120);
+    // Conta individual: a primeira organização usa o nome da pessoa (pode criar outras empresas depois).
+    return { ...v, name, organizationName: (v.organizationName ?? name).slice(0, 160) };
+  });
 export type RegisterInput = z.infer<typeof registerSchema>;
 
 export const loginSchema = z.object({
@@ -39,6 +86,8 @@ export const loginSchema = z.object({
     .string()
     .regex(/^\d{6}$/)
     .optional(),
+  /** "Manter sessão iniciada". Omisso = sessão de 30 dias (comportamento anterior). */
+  remember: z.boolean().optional(),
 });
 
 export const forgotPasswordSchema = z.object({ email: z.string().trim().toLowerCase().email().max(190) });
