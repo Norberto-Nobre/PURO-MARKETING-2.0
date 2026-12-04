@@ -43,3 +43,19 @@ export function newIdempotencyKey(prefix = 'k'): string {
       : Math.random().toString(36).slice(2) + Date.now();
   return `${prefix}-${rnd}`;
 }
+
+/** Valor em unidades menores na moeda indicada (AOA → Kz; outras com o código ISO). */
+export function formatMoney(minor: number | null | undefined, currency: string): string {
+  if (minor === null || minor === undefined || Number.isNaN(minor)) return '—';
+  if (currency === 'AOA') return formatKz(minor, true);
+  const v = new Intl.NumberFormat('pt-PT', { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(
+    minor / 100,
+  );
+  return `${currency} ${v}`;
+}
+
+/** Data ISO (AAAA-MM-DD) em Luanda, deslocada `offsetDays` dias. */
+export function luandaIsoDate(offsetDays = 0, from: Date = new Date()): string {
+  const d = new Date(from.getTime() + offsetDays * 86_400_000);
+  return new Intl.DateTimeFormat('en-CA', { timeZone: 'Africa/Luanda' }).format(d);
+}
