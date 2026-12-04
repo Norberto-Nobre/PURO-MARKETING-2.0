@@ -271,7 +271,8 @@ export default function Perfil() {
                     {...register('openingHours')}
                   />
                 </Field>
-                <Field label="Cor da marca" htmlFor="brandPrimaryColor" hint="Ex.: #312e81">
+                {/* brand-check: allow — exemplo de valor introduzido pelo cliente, não é um estilo da aplicação */}
+                <Field label="Cor da marca" htmlFor="brandPrimaryColor" hint="Ex.: #212F98">
                   <Input id="brandPrimaryColor" {...register('brandPrimaryColor')} />
                 </Field>
               </CardBody>
