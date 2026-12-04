@@ -71,3 +71,22 @@ Fonte: base de conhecimento oficial `https://suporte-appypay.freshdesk.com/suppo
 6. **Produção** (só com autorização explícita): credenciais do portal de produção `https://app.appypay.co.ao`, `APPYPAY_ENV=production`, `REAL_PAYMENTS_ENABLED=true`, URLs de produção, webhook de produção; primeiro pagamento real de valor mínimo com conta interna da Puro Marketing, verificado no portal e na reconciliação.
 
 A aplicação recusa arrancar com `REAL_PAYMENTS_ENABLED=true` sem `APPYPAY_ENV=production` explícito (e vice-versa), sem configuração completa, ou com o provedor FAKE.
+
+## 4. Homologação real em `demo.puro-marketing.com` (procedimento do operador)
+
+> Estado: **PENDENTE**. Executado só pelo operador no servidor; nenhuma cobrança real é feita por testes automáticos ou pelo GitHub Actions. Valores reais apenas em `/home/pm20-demo/pm2.env`. A PM2.0 **nunca** pede nem guarda PIN, OTP, código pessoal Multicaixa ou credenciais bancárias — a confirmação é feita pelo pagador na app Multicaixa Express. Não inventar URLs, IDs de método nem formatos: usar apenas os valores do portal/contrato AppyPay.
+
+**Webhook:** registar no portal `https://demo.puro-marketing.com/api/webhooks/appypay[?token=…]` (POST). O NGINX da demo deixa **só** esta rota fora do Basic Auth (`deploy/demo/nginx-demo.conf.example`). O callback **nunca credita sozinho**: a API consulta o estado oficial da cobrança na AppyPay (`verifyAndSettle`) antes de qualquer lançamento; duplicados e IDs trocados não creditam. Os callbacks da plataforma anterior **não** são alterados.
+
+**Fase 1 — Sandbox** (`PAYMENT_PROVIDER_MODE=appypay`, `APPYPAY_ENV=sandbox`, `REAL_PAYMENTS_ENABLED=false`): executar A1–A10 (§3) com os números de teste da AppyPay. Verificar em Admin → Financeiro → Reconciliação: zero divergências.
+
+**Fase 2 — Produção, UMA cobrança GPO autorizada** (`APPYPAY_ENV=production` + `REAL_PAYMENTS_ENABLED=true` — a aplicação recusa arrancar com um sem o outro):
+
+1. O operador confirma por escrito: montante (mínimo), telemóvel do pagador interno da Puro Marketing, data/hora.
+2. Reiniciar com as credenciais de produção; confirmar em Admin → Integrações que só GPO e REF aparecem (UMM permanece **inactivo** sem confirmação contratual).
+3. Na carteira de uma organização de teste interna: _Carregar saldo_ → Multicaixa Express → montante confirmado → **um único** pedido. Não repetir se o telemóvel não receber a notificação: aguardar o estado final (polling/webhook) e consultar Admin → Financeiro antes de qualquer nova tentativa.
+4. Esperado: estado `CONFIRMADO` vindo da consulta oficial; um único crédito no ledger; recibo; webhook registado como `PROCESSED`.
+5. **Auditoria REF** (sem pagar): gerar uma referência e verificar entidade/referência/montante/validade apresentados; cancelar/deixar expirar. Nenhum crédito.
+6. Repor `REAL_PAYMENTS_ENABLED=false` + `APPYPAY_ENV=sandbox` se a homologação terminar sem passagem a produção.
+
+Proibido nesta fase: converter saldo fictício em real, migrar pagamentos simulados como reais, executar jobs mock antigos com adapters reais ou usar dados contabilísticos da plataforma anterior.
