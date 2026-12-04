@@ -1,0 +1,55 @@
+# demo.puro-marketing.com — EXCERTO para o Vhost do CloudPanel (site do utilizador pm20-demo).
+# Manter o bloco `server`, certificados e directivas geradas pelo CloudPanel; substituir APENAS os `location`.
+# Basic Auth protege toda a homologação, EXCEPTO o callback AppyPay (servidor-a-servidor, não envia Basic Auth).
+# O callback NUNCA credita sozinho: a API confirma o estado oficial na AppyPay antes de qualquer lançamento.
+# Não altera o domínio principal, a API antiga nem os callbacks da plataforma anterior.
+
+client_max_body_size 110m;
+
+# Credenciais de acesso à homologação (ficheiro criado no servidor com `htpasswd`, fora do Git)
+auth_basic "Puro Marketing 2.0 — homologacao";
+auth_basic_user_file /home/pm20-demo/.htpasswd;
+
+# Excepção ÚNICA: webhook AppyPay. Sem Basic Auth, sem registo de query string (token opcional fora dos logs).
+location = /api/webhooks/appypay {
+  auth_basic off;
+  access_log off;
+  limit_except POST { deny all; }
+  proxy_pass http://127.0.0.1:4000;
+  proxy_http_version 1.1;
+  proxy_set_header Host $host;
+  proxy_set_header X-Real-IP $remote_addr;
+  proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+  proxy_set_header X-Forwarded-Proto $scheme;
+  proxy_request_buffering off;
+}
+
+location /api/ {
+  proxy_pass http://127.0.0.1:4000;
+  proxy_http_version 1.1;
+  proxy_set_header Host $host;
+  proxy_set_header X-Real-IP $remote_addr;
+  proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+  proxy_set_header X-Forwarded-Proto $scheme;
+  proxy_request_buffering off;
+  proxy_read_timeout 120s;
+}
+
+location / {
+  proxy_pass http://127.0.0.1:3000;
+  proxy_http_version 1.1;
+  proxy_set_header Host $host;
+  proxy_set_header X-Real-IP $remote_addr;
+  proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+  proxy_set_header X-Forwarded-Proto $scheme;
+  proxy_set_header Upgrade $http_upgrade;
+  proxy_set_header Connection "upgrade";
+}
+
+# Media de autenticação (vídeo/imagem de fundo): cache longa
+location /media/ {
+  proxy_pass http://127.0.0.1:3000;
+  proxy_set_header Host $host;
+  expires 30d;
+  add_header Cache-Control "public, max-age=2592000, immutable";
+}
