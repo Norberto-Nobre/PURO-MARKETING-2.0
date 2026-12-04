@@ -16,7 +16,7 @@ describe('normalizeAoPhone', () => {
   );
 });
 
-const base = { email: 'Pessoa@Exemplo.ao', password: 'Teste12345abc', acceptTerms: true as const };
+const base = { email: 'Pessoa@Exemplo.ao', password: 'SenhaForte123', acceptTerms: true as const };
 
 describe('registerSchema', () => {
   it('conta individual: nome a partir de primeiro+último e organização com o nome da pessoa', () => {
