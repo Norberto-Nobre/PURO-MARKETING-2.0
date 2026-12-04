@@ -53,8 +53,8 @@ export async function login(page: Page, email: string, password = PASSWORD) {
   await dismissTutorial(email);
   await page.goto('/entrar');
   await page.getByLabel('E-mail').fill(email);
-  await page.getByLabel('Palavra-passe').fill(password);
-  await page.getByRole('button', { name: 'Entrar' }).click();
+  await page.getByLabel('Palavra-passe', { exact: true }).fill(password);
+  await page.getByRole('button', { name: 'Entrar no Painel' }).click();
   await page.waitForURL((u) => !u.pathname.startsWith('/entrar'), { timeout: 15_000 });
 }
 
@@ -107,4 +107,27 @@ export function png1080(): Buffer {
     chunk('IDAT', deflateSync(raw)),
     chunk('IEND', Buffer.alloc(0)),
   ]);
+}
+
+/** Preenche e submete o formulário de registo (conta Empresa). Não usa dados pessoais reais. */
+export async function fillRegistration(
+  page: Page,
+  v: {
+    firstName: string;
+    lastName: string;
+    company: string;
+    email: string;
+    phone?: string;
+    password?: string;
+  },
+) {
+  await page.getByRole('radio', { name: 'Empresa' }).click();
+  await page.getByLabel('Nome da empresa').fill(v.company);
+  await page.getByLabel('Primeiro nome').fill(v.firstName);
+  await page.getByLabel('Último nome').fill(v.lastName);
+  await page.getByLabel('E-mail').fill(v.email);
+  await page.getByLabel('Telemóvel (WhatsApp)').fill(v.phone ?? '923 000 000');
+  await page.getByLabel('Palavra-passe', { exact: true }).fill(v.password ?? PASSWORD);
+  await page.getByRole('checkbox').check();
+  await page.getByRole('button', { name: 'Começar agora gratuitamente' }).click();
 }

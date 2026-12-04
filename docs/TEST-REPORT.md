@@ -1,5 +1,27 @@
 # Relatório de testes — PM2.0
 
+## Restauração da identidade visual e preparação da homologação (2026-12-04) — local
+
+| Etapa                                                                 | Resultado                                                                                 |
+| --------------------------------------------------------------------- | ----------------------------------------------------------------------------------------- |
+| Lint (ESLint), formato (Prettier), typecheck                          | ✅                                                                                        |
+| Verificação de cores (`npm run brand:check`)                          | ✅ apenas a paleta oficial (também no CI)                                                 |
+| Build (pacotes, API, worker, web de produção)                         | ✅                                                                                        |
+| Unitários (Vitest)                                                    | ✅ **158/158** (+20: `normalizeAoPhone`, `registerSchema` Individual/Empresa, `remember`) |
+| Integração em MySQL real                                              | ✅ **74/74**                                                                              |
+| E2E Playwright (`flow` 7 + `personas` 10 + `identity` 7 + capturas 3) | ✅ **27/27**                                                                              |
+| Migrações (`migrate deploy` em base limpa de E2E)                     | ✅ inclui `20261204120000_registration_account_type`                                      |
+| Segredos (`secrets:scan`) / `npm audit`                               | ✅ sem segredos · 0 vulnerabilidades; gitleaks corre no CI                                |
+| `.env.example` (`env:check`)                                          | ✅                                                                                        |
+| Config de produção recusa FAKE/MOCK                                   | ✅ verificado com `loadConfig()`                                                          |
+| CI GitHub Actions (MySQL 8.0 e 8.4)                                   | ver o PR                                                                                  |
+
+Novos E2E (`identity.spec.ts`): redireccionamentos `/login`→`/entrar` e `/register`→`/registar`; textos institucionais exactos; mostrar/ocultar palavra-passe; botões sociais desactivados com motivo; vídeo `muted/loop/autoplay/playsInline`; `prefers-reduced-motion` → sem vídeo; telemóvel `+244 923 000 000` gravado como `+244923000000`; organização `COMPANY`; cookie `pm2_session` de sessão (sem expiração) sem "Manter sessão iniciada" e persistente com a opção; painel do cliente sem scroll horizontal em 360/390/768/1024/1280/1440/1920 px.
+
+Capturas: `docs/screenshots/design-homologacao/` (1440×900, 1920×1080, 390×844, 360×800; login, registo, dashboard, campanhas, carteira, administração) — dados fictícios da BD de teste.
+
+**Não verificado (sem acesso/autorização):** instalação na demo, OAuth Meta real, criação real em PAUSED, AppyPay sandbox/produção, webhook real atrás do NGINX. Procedimentos em DEPLOY §12, HOMOLOGACAO-META §6 e HOMOLOGACAO-APPYPAY §4.
+
 ## Requisitos da última reunião (2026-12-03) — estado actual
 
 | Etapa                                                       | Resultado                                                                                                  |

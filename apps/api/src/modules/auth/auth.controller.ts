@@ -85,8 +85,14 @@ export class AuthController {
     const r = await this.auth.login(body.email, body.password, body.mfaCode, {
       ip: req.ip ?? null,
       ua: req.headers['user-agent'],
+      remember: body.remember,
     });
-    res.cookie(SESSION_COOKIE, r.token, this.cookieOpts(r.expiresAt.getTime() - Date.now()));
+    // Sem "Manter sessão iniciada": cookie de sessão (apagado ao fechar o navegador); o servidor expira em 12 h.
+    res.cookie(
+      SESSION_COOKIE,
+      r.token,
+      this.cookieOpts(r.persistent ? r.expiresAt.getTime() - Date.now() : undefined),
+    );
     return { ok: true, isInternal: r.isInternal, mfaEnabled: r.mfaEnabled };
   }
 

@@ -34,6 +34,8 @@ export class OrgsController {
       name: m.organization.name,
       role: m.role,
       status: m.organization.status,
+      accountType: m.organization.accountType,
+      createdAt: m.organization.createdAt,
     }));
   }
 

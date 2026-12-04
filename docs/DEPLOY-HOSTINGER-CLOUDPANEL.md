@@ -220,3 +220,78 @@ O script: verifica branch e alterações locais, `git fetch` + **fast-forward** 
 - [ ] Backups automáticos + cópia externa + restauro testado; monitorização de `/api/ready`, disco e memória.
 - [ ] Revisão de segurança final e teste de carga ligeiro no KVM 2.
 - [ ] Só então, e com autorização explícita: `REAL_PAYMENTS_ENABLED=true` + `APPYPAY_ENV=production`; `AD_PUBLICATION_ENABLED=true`; por fim `META_PUBLICATION_ENABLED=true`.
+
+## 12. Instância de homologação `demo.puro-marketing.com` (comandos do operador, por ordem)
+
+> Estado: **PENDENTE — não executado.** O assistente não tem acesso ao VPS; estes comandos são para o operador. Não alteram o domínio principal, a versão anterior, a API antiga, os DNS existentes nem outros projectos; não reinstalam servidor, CloudPanel, MySQL ou Redis. Valores reais só em `/home/pm20-demo/pm2.env`.
+
+Ficheiros de apoio no repositório: `ecosystem.demo.config.cjs`, `deploy/demo/pm2.env.example` (modelo sem valores), `deploy/demo/nginx-demo.conf.example`.
+
+**12.1 Verificações e backup (antes de mexer em nada)**
+
+```bash
+sudo -iu pm20-demo
+cd /home/pm20-demo/pm20 && git status && git rev-parse HEAD > ~/pre-homologacao.sha
+pm2 ls                                   # registar processos actuais (nomes, estado)
+redis-cli -p 6380 ping                   # instância Redis dedicada já existente (pedirá AUTH se configurado)
+ss -ltnp | grep -E ':3000|:4000|:6380'   # portas da demo
+PM2_ENV_FILE=/home/pm20-demo/pm2.env bash scripts/backup.sh   # backup da base actual da demo + pm2.env
+```
+
+**12.2 Base NOVA e utilizador MySQL dedicado** (CloudPanel → Databases, ou como administrador MySQL; palavra-passe gerada no servidor, nunca colada no chat):
+
+```sql
+CREATE DATABASE pm20_demo CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
+CREATE USER 'pm20_demo'@'127.0.0.1' IDENTIFIED BY '<gerada no servidor>';
+GRANT ALL PRIVILEGES ON pm20_demo.* TO 'pm20_demo'@'127.0.0.1';
+```
+
+A base antiga **não** é apagada nem migrada (nenhum saldo, pagamento ou dado contabilístico anterior é importado).
+
+**12.3 Código e ambiente**
+
+```bash
+cd /home/pm20-demo/pm20
+git fetch origin claude/identidade-visual-homologacao-real
+git checkout claude/identidade-visual-homologacao-real     # ou main, depois do merge autorizado
+cp deploy/demo/pm2.env.example /home/pm20-demo/pm2.env.novo  # preencher NO SERVIDOR
+chmod 600 /home/pm20-demo/pm2.env.novo
+# rever o ficheiro e só depois substituir (o anterior fica guardado pelo backup.sh)
+mv /home/pm20-demo/pm2.env.novo /home/pm20-demo/pm2.env
+npm ci --no-audit --no-fund
+npm run build
+set -a; . /home/pm20-demo/pm2.env; set +a
+node -e "require('./packages/config/dist').loadConfig()" && echo CONFIG_OK   # recusa fake/mock em produção
+npm run db:deploy        # base nova: aplica todas as migrações (nunca migrate reset)
+npm run db:seed          # SEED_DEMO=false: apenas papéis/regras base, sem dados fictícios, saldo zero
+ADMIN_EMAIL=<e-mail do administrador> ADMIN_PASSWORD_FILE=<ficheiro 600 temporário> npm run bootstrap-admin -w packages/database
+shred -u <ficheiro 600 temporário>
+```
+
+**12.4 Processos**
+
+```bash
+pm2 delete <nomes antigos da demo, se existirem>      # só processos da demo, nunca de outros projectos
+pm2 start ecosystem.demo.config.cjs && pm2 save
+curl -fsS http://127.0.0.1:4000/api/health && curl -fsS http://127.0.0.1:4000/api/ready
+```
+
+**12.5 NGINX** — CloudPanel → site `demo.puro-marketing.com` → Vhost: aplicar `deploy/demo/nginx-demo.conf.example` (Basic Auth em tudo, excepção apenas em `/api/webhooks/appypay`). Depois `sudo nginx -t && sudo systemctl reload nginx` e:
+
+```bash
+curl -s -o /dev/null -w '%{http_code}\n' https://demo.puro-marketing.com/                       # 401 sem Basic Auth
+curl -s -o /dev/null -w '%{http_code}\n' -X POST https://demo.puro-marketing.com/api/webhooks/appypay \
+  -H 'content-type: application/json' -d '{"merchantTransactionId":"TESTE"}'                    # 200, status IGNORED
+```
+
+**12.6 Primeiro acesso:** entrar como administrador, configurar MFA, confirmar em Admin → Integrações: Meta `real`, AppyPay `sandbox`, publicação desligada. Seguir `HOMOLOGACAO-APPYPAY.md §4` e `HOMOLOGACAO-META.md §6`.
+
+**12.7 Actualizações seguintes:** `DEPLOY_BRANCH=<branch> ECOSYSTEM_FILE=ecosystem.demo.config.cjs PM2_ENV_FILE=/home/pm20-demo/pm2.env bash scripts/deploy.sh` (backup, build, `migrate deploy`, reload, verificação de prontidão).
+
+**12.8 Rollback da demo**
+
+1. Código: `git checkout $(cat ~/pre-homologacao.sha) && npm ci && npm run build && pm2 reload ecosystem.demo.config.cjs --update-env`.
+2. Ambiente: repor o `env-<data>.bak` guardado pelo `backup.sh` em `/home/pm20-demo/pm2.env` (chmod 600) e `pm2 reload … --update-env`.
+3. Base: a base nova `pm20_demo` pode ser descartada (só tem dados de homologação); a base anterior nunca foi alterada. Se for preciso repor um backup: `scripts/restore-test.sh` primeiro numa base temporária, depois restauro manual autorizado.
+4. NGINX: repor o Vhost anterior (copiar antes de editar) e `sudo nginx -t && sudo systemctl reload nginx`.
+5. Pagamentos/Meta: `REAL_PAYMENTS_ENABLED=false`, `APPYPAY_ENV=sandbox`, `AD_PUBLICATION_ENABLED=false`, `META_PUBLICATION_ENABLED=false`; campanhas de teste ficam PAUSED (apagar no Gestor de Anúncios se necessário).

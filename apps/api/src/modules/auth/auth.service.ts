@@ -19,6 +19,7 @@ import { PrismaService } from '../../common/prisma.service';
 import { APP_CONFIG, KEY_RING } from '../../common/tokens';
 
 const SESSION_TTL_MS = 30 * 24 * 3600_000;
+const SHORT_SESSION_TTL_MS = 12 * 3600_000;
 const MAX_FAILED = 5;
 const LOCK_MS = 15 * 60_000;
 // Hash fictício para igualar o tempo de resposta quando o e-mail não existe (evita enumeração).
@@ -55,9 +56,17 @@ export class AuthService {
     const passwordHash = await this.hash(input.password);
     const { user, org } = await this.db.$transaction(async (tx) => {
       const user = await tx.user.create({
-        data: { email: input.email, name: input.name, passwordHash, termsAcceptedAt: new Date() },
+        data: {
+          email: input.email,
+          name: input.name,
+          phone: input.phone ?? null,
+          passwordHash,
+          termsAcceptedAt: new Date(),
+        },
       });
-      const org = await tx.organization.create({ data: { name: input.organizationName } });
+      const org = await tx.organization.create({
+        data: { name: input.organizationName, accountType: input.accountType },
+      });
       await tx.membership.create({ data: { userId: user.id, organizationId: org.id, role: 'OWNER' } });
       await tx.wallet.create({ data: { organizationId: org.id } });
       await audit(tx, {
@@ -67,6 +76,7 @@ export class AuthService {
         action: 'auth.register',
         targetType: 'user',
         targetId: user.id,
+        data: { accountType: input.accountType },
         ip,
       });
       return { user, org };
@@ -106,7 +116,7 @@ export class AuthService {
     email: string,
     password: string,
     mfaCode: string | undefined,
-    meta: { ip: string | null; ua?: string },
+    meta: { ip: string | null; ua?: string; remember?: boolean },
   ) {
     const user = await this.db.user.findUnique({
       where: { email },
@@ -156,7 +166,8 @@ export class AuthService {
         mfaVerifiedAt: mfaVerified ? new Date() : null,
         ip: meta.ip,
         userAgent: meta.ua?.slice(0, 300),
-        expiresAt: new Date(Date.now() + SESSION_TTL_MS),
+        // "Manter sessão iniciada" desligado: sessão curta e cookie de sessão do navegador.
+        expiresAt: new Date(Date.now() + (meta.remember === false ? SHORT_SESSION_TTL_MS : SESSION_TTL_MS)),
       },
     });
     await this.db.user.update({
@@ -176,6 +187,7 @@ export class AuthService {
     return {
       token,
       expiresAt: session.expiresAt,
+      persistent: meta.remember !== false,
       isInternal: user.roles.length > 0,
       mfaEnabled: !!user.mfaEnabledAt,
     };

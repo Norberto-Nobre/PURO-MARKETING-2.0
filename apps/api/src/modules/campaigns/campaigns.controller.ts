@@ -157,8 +157,14 @@ export class CampaignsController {
     const versions = await this.db.campaignVersion.findMany({
       where: { id: { in: items.map((c) => c.submittedVersionId ?? c.currentVersionId!).filter(Boolean) } },
     });
+    const reservations = await this.db.reservation.findMany({
+      where: { campaignId: { in: items.map((c) => c.id) } },
+      orderBy: { createdAt: 'desc' },
+      select: { campaignId: true, amountMinor: true, consumedMinor: true, releasedMinor: true },
+    });
     return items.map((c) => {
       const v = versions.find((x) => x.id === (c.submittedVersionId ?? c.currentVersionId));
+      const r = reservations.find((x) => x.campaignId === c.id);
       const d = (v?.data ?? {}) as any;
       return {
         id: c.id,
@@ -170,6 +176,8 @@ export class CampaignsController {
         startDate: d.startDate ?? null,
         endDate: d.endDate ?? null,
         totalMinor: v?.totalMinor ? n(v.totalMinor) : null,
+        /** Orçamento reservado ainda não consumido nem libertado (null se não houver reserva). */
+        remainingMinor: r ? n(r.amountMinor) - n(r.consumedMinor) - n(r.releasedMinor) : null,
         updatedAt: c.updatedAt,
       };
     });
