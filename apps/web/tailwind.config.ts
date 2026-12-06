@@ -1,27 +1,31 @@
 import type { Config } from 'tailwindcss';
+const { colors } = require('./lib/brand-tokens.cjs');
 
+/**
+ * Paleta substituída (não estendida): só existem cores derivadas da paleta oficial Puro Marketing.
+ * Ver lib/brand-tokens.cjs e docs/DESIGN-SYSTEM.md.
+ */
 export default {
   content: ['./app/**/*.{ts,tsx}', './components/**/*.{ts,tsx}', './lib/**/*.{ts,tsx}'],
   theme: {
+    colors,
     extend: {
-      colors: {
-        brand: {
-          50: '#eef2ff',
-          100: '#e0e7ff',
-          200: '#c7d2fe',
-          500: '#4f46e5',
-          600: '#4338ca',
-          700: '#3730a3',
-          800: '#312e81',
-          900: '#1e1b4b',
-        },
-        accent: { 500: '#2563eb', 600: '#1d4ed8' },
-        surface: '#f6f7fb',
-      },
       fontFamily: {
-        sans: ['system-ui', '-apple-system', 'Segoe UI', 'Roboto', 'Helvetica Neue', 'Arial', 'sans-serif'],
+        sans: [
+          '"Plus Jakarta Sans Variable"',
+          'system-ui',
+          '-apple-system',
+          'Segoe UI',
+          'Roboto',
+          'sans-serif',
+        ],
       },
-      boxShadow: { card: '0 1px 2px rgba(16,24,40,.04), 0 1px 3px rgba(16,24,40,.06)' },
+      boxShadow: {
+        card: '0 1px 2px color-mix(in srgb, var(--pm-dark) 4%, transparent), 0 1px 3px color-mix(in srgb, var(--pm-dark) 6%, transparent)',
+        soft: '0 10px 30px -12px color-mix(in srgb, var(--pm-primary) 25%, transparent)',
+        auth: '0 30px 80px -20px color-mix(in srgb, var(--pm-dark) 45%, transparent)',
+      },
+      borderRadius: { '2.5xl': '1.25rem', '4xl': '2rem' },
     },
   },
   plugins: [],

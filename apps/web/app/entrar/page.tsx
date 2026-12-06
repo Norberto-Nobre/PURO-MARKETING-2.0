@@ -5,14 +5,23 @@ import { useRouter, useSearchParams } from 'next/navigation';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
-import { AuthCard } from '@/components/auth-card';
-import { Alert, Button, Field, Input } from '@/components/ui';
+import { AuthCardHeader, AuthLayout } from '@/components/brand/auth-layout';
+import {
+  AuthCheckbox,
+  AuthField,
+  AuthInput,
+  AuthSubmit,
+  PasswordInput,
+  SocialAuth,
+} from '@/components/brand/auth-form';
+import { Alert } from '@/components/ui';
 import { api, ApiError, setOrgId } from '@/lib/api';
 
 const schema = z.object({
   email: z.string().email('E-mail inválido'),
   password: z.string().min(1, 'Introduza a palavra-passe'),
   mfaCode: z.string().optional(),
+  remember: z.boolean().optional(),
 });
 
 function LoginForm() {
@@ -22,6 +31,7 @@ function LoginForm() {
   const [needMfa, setNeedMfa] = useState(false);
   const { register, handleSubmit, formState } = useForm<z.infer<typeof schema>>({
     resolver: zodResolver(schema),
+    defaultValues: { remember: false },
   });
   const onSubmit = handleSubmit(async (v) => {
     setError(null);
@@ -30,6 +40,7 @@ function LoginForm() {
         email: v.email,
         password: v.password,
         mfaCode: v.mfaCode || undefined,
+        remember: !!v.remember,
       });
       setOrgId(null);
       const back = params.get('voltar');
@@ -43,67 +54,75 @@ function LoginForm() {
       } else setError(e instanceof ApiError ? e.message : 'Erro inesperado');
     }
   });
+  const err = formState.errors;
   return (
-    <form onSubmit={onSubmit} className="space-y-4" noValidate>
+    <form onSubmit={onSubmit} className="space-y-6" noValidate>
       {error && <Alert tone={needMfa ? 'info' : 'error'}>{error}</Alert>}
-      <Field label="E-mail" htmlFor="email" error={formState.errors.email?.message}>
-        <Input
+      <AuthField label="E-mail" htmlFor="email" error={err.email?.message}>
+        <AuthInput
           id="email"
           type="email"
           autoComplete="email"
-          aria-invalid={!!formState.errors.email}
+          inputMode="email"
+          placeholder="nome@empresa.ao"
+          aria-invalid={!!err.email}
+          aria-describedby={err.email ? 'email-error' : undefined}
           {...register('email')}
         />
-      </Field>
-      <Field label="Palavra-passe" htmlFor="password" error={formState.errors.password?.message}>
-        <Input
+      </AuthField>
+      <AuthField
+        label="Palavra-passe"
+        htmlFor="password"
+        error={err.password?.message}
+        aside={
+          <Link href="/recuperar" className="text-[0.95rem] font-semibold text-primary-600 hover:underline">
+            Esqueceu-se?
+          </Link>
+        }
+      >
+        <PasswordInput
           id="password"
-          type="password"
           autoComplete="current-password"
-          aria-invalid={!!formState.errors.password}
+          aria-invalid={!!err.password}
+          aria-describedby={err.password ? 'password-error' : undefined}
           {...register('password')}
         />
-      </Field>
+      </AuthField>
       {needMfa && (
-        <Field label="Código de dois factores" htmlFor="mfaCode">
-          <Input
+        <AuthField label="Código de dois factores" htmlFor="mfaCode">
+          <AuthInput
             id="mfaCode"
             inputMode="numeric"
             autoComplete="one-time-code"
             maxLength={6}
             {...register('mfaCode')}
           />
-        </Field>
+        </AuthField>
       )}
-      <Button type="submit" className="w-full" loading={formState.isSubmitting}>
-        Entrar
-      </Button>
-      <p className="text-center text-sm">
-        <Link href="/recuperar" className="text-brand-600 hover:underline">
-          Esqueci-me da palavra-passe
-        </Link>
-      </p>
+      <AuthCheckbox id="remember" {...register('remember')}>
+        Manter sessão iniciada
+      </AuthCheckbox>
+      <AuthSubmit loading={formState.isSubmitting}>Entrar no Painel</AuthSubmit>
     </form>
   );
 }
 
 export default function Entrar() {
   return (
-    <AuthCard
-      title="Entrar na PM2.0"
-      subtitle="Aceda ao painel da sua empresa."
-      footer={
+    <AuthLayout
+      headline={
         <>
-          Ainda não tem conta?{' '}
-          <Link href="/registar" className="font-medium text-brand-600 hover:underline">
-            Criar conta
-          </Link>
+          Bem-vindo de volta ao <br className="hidden sm:block" />
+          seu centro de comando.
         </>
       }
+      description="Aceda às suas campanhas, métricas e mensagens num só lugar."
     >
+      <AuthCardHeader title="Iniciar Sessão" link={{ href: '/registar', label: 'Criar conta nova' }} />
       <Suspense>
         <LoginForm />
       </Suspense>
-    </AuthCard>
+      <SocialAuth label="Ou entrar com" />
+    </AuthLayout>
   );
 }

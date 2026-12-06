@@ -4,14 +4,23 @@
 
 :root {
   color-scheme: light;
+  /* Paleta oficial Puro Marketing ("Paleta de Cores PM.pdf"). Únicos valores HEX permitidos. */
+  --pm-primary: #212f98;
+  --pm-secondary: #1da8ed;
+  --pm-accent: #ffaf00;
+  --pm-dark: #1c2a33;
+  --pm-white: #ffffff;
+  --pm-surface: color-mix(in srgb, var(--pm-primary) 3%, var(--pm-white));
+  --pm-border: color-mix(in srgb, var(--pm-dark) 9%, var(--pm-white));
+  --pm-overlay: color-mix(in srgb, var(--pm-primary) 72%, transparent);
 }
 html,
 body {
-  background: #f6f7fb;
-  color: #0f172a;
+  background: var(--pm-surface);
+  color: var(--pm-dark);
 }
 *:focus-visible {
-  outline: 2px solid #4338ca;
+  outline: 2px solid var(--pm-primary);
   outline-offset: 2px;
 }
 .skip-link {
@@ -22,7 +31,7 @@ body {
   left: 1rem;
   top: 1rem;
   z-index: 100;
-  background: #fff;
+  background: var(--pm-white);
   padding: 0.5rem 1rem;
   border-radius: 0.5rem;
 }
@@ -30,7 +39,7 @@ body {
 /* Tutorial interactivo: destaque do item do passo actual */
 .tour-highlight {
   position: relative;
-  outline: 3px solid #f59e0b;
+  outline: 3px solid var(--pm-accent);
   outline-offset: 2px;
   border-radius: 0.5rem;
   animation: tour-pulse 1.6s ease-in-out infinite;
@@ -38,14 +47,26 @@ body {
 @keyframes tour-pulse {
   0%,
   100% {
-    outline-color: #f59e0b;
+    outline-color: var(--pm-accent);
   }
   50% {
-    outline-color: #fcd34d;
+    outline-color: color-mix(in srgb, var(--pm-accent) 45%, var(--pm-white));
   }
 }
 @media (prefers-reduced-motion: reduce) {
   .tour-highlight {
     animation: none;
   }
+}
+
+/* Sobreposição azul das telas de autenticação (derivada de #212F98 e #1C2A33). */
+.auth-overlay {
+  background:
+    linear-gradient(
+      100deg,
+      color-mix(in srgb, var(--pm-primary) 78%, transparent) 0%,
+      color-mix(in srgb, var(--pm-primary) 55%, transparent) 55%,
+      color-mix(in srgb, var(--pm-dark) 45%, transparent) 100%
+    ),
+    color-mix(in srgb, var(--pm-dark) 22%, transparent);
 }

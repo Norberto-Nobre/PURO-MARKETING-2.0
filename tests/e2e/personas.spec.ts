@@ -4,8 +4,8 @@ import {
   db,
   dismissTutorial,
   expectNoHorizontalScroll,
+  fillRegistration,
   login,
-  PASSWORD,
   png1080,
   totp,
 } from './helpers';
@@ -25,12 +25,13 @@ async function registerClient(
   opts: { keepTutorial?: boolean } = {},
 ) {
   await page.goto('/registar');
-  await page.getByLabel('O seu nome').fill(name);
-  await page.getByLabel('Nome da empresa').fill(company);
-  await page.getByLabel('E-mail').fill(email);
-  await page.getByLabel('Palavra-passe').fill(PASSWORD);
-  await page.getByRole('checkbox').check();
-  await page.getByRole('button', { name: 'Criar conta' }).click();
+  const [firstName, ...rest] = name.split(' ');
+  await fillRegistration(page, {
+    firstName: firstName!,
+    lastName: rest.join(' ') || 'Teste',
+    company,
+    email,
+  });
   await expect(page).toHaveURL(/\/app\/perfil/);
   await db.user.update({ where: { email }, data: { emailVerifiedAt: new Date() } });
   if (!opts.keepTutorial) await dismissTutorial(email);

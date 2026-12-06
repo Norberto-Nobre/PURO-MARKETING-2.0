@@ -251,7 +251,7 @@ export function HelpMenu() {
     <div className="relative">
       <button
         type="button"
-        className="rounded-full p-2 text-slate-600 hover:bg-slate-100"
+        className="relative flex h-10 w-10 shrink-0 sm:h-12 sm:w-12 items-center justify-center rounded-full border border-ink-200 bg-white text-ink-600 transition hover:border-primary-200 hover:text-primary-600"
         aria-label="Ajuda"
         aria-expanded={open}
         onClick={() => setOpen((o) => !o)}

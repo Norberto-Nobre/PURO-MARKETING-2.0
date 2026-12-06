@@ -5,6 +5,7 @@ import { AlertCircle, CheckCircle2, Info, Loader2, TriangleAlert, X, WifiOff, Lo
 import { cn } from '@/lib/utils';
 import { STATUS_LABEL, STATUS_TONE } from '@/lib/labels';
 import type { ApiError } from '@/lib/api';
+import { BrandLogo } from '@/components/brand/brand-logo';
 
 const buttonVariants = cva(
   'inline-flex items-center justify-center gap-2 rounded-lg text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500 focus-visible:ring-offset-2 disabled:pointer-events-none disabled:opacity-50 min-h-[40px]',
@@ -46,10 +47,7 @@ Button.displayName = 'Button';
 
 export function Card({ className, ...p }: React.HTMLAttributes<HTMLDivElement>) {
   return (
-    <div
-      className={cn('min-w-0 rounded-xl border border-slate-200 bg-white shadow-card', className)}
-      {...p}
-    />
+    <div className={cn('min-w-0 rounded-2xl border border-ink-100 bg-white shadow-card', className)} {...p} />
   );
 }
 export function CardHeader({
@@ -209,7 +207,7 @@ export function Alert({
   return (
     <div
       role={tone === 'error' ? 'alert' : 'status'}
-      className={cn('flex gap-3 rounded-lg border p-3 text-sm', c, className)}
+      className={cn('flex gap-3 rounded-xl border p-4 text-sm', c, className)}
     >
       <I className="mt-0.5 h-4 w-4 shrink-0" aria-hidden />
       <div className="space-y-1">
@@ -293,7 +291,7 @@ export function PageHeader({
   return (
     <div className="mb-6 flex flex-wrap items-end justify-between gap-4">
       <div>
-        <h1 className="text-2xl font-semibold tracking-tight text-slate-900">{title}</h1>
+        <h1 className="text-[1.75rem] font-bold tracking-tight text-ink-900">{title}</h1>
         {description && <p className="mt-1 text-sm text-slate-500">{description}</p>}
       </div>
       {actions && <div className="flex flex-wrap gap-2">{actions}</div>}
@@ -315,21 +313,23 @@ export function Stat({
   tone?: 'indigo' | 'green' | 'amber' | 'blue';
 }) {
   const t = {
-    indigo: 'bg-brand-50 text-brand-600',
-    green: 'bg-emerald-50 text-emerald-600',
-    amber: 'bg-amber-50 text-amber-600',
-    blue: 'bg-blue-50 text-blue-600',
+    indigo: 'bg-primary-50 text-primary-600',
+    green: 'bg-secondary-50 text-secondary-700',
+    amber: 'bg-accent-50 text-accent-800',
+    blue: 'bg-secondary-50 text-secondary-700',
   }[tone];
   return (
-    <Card className="p-4">
+    <Card className="p-5 sm:p-6">
       <div className="flex items-start justify-between gap-3">
         <div className="min-w-0">
-          <p className="text-sm text-slate-500">{label}</p>
-          <p className="mt-1 truncate text-xl font-semibold text-slate-900">{value}</p>
-          {hint && <p className="mt-1 text-xs text-slate-500">{hint}</p>}
+          <p className="text-[0.8rem] font-bold uppercase tracking-[0.06em] text-ink-500">{label}</p>
+          <p className="mt-2 truncate text-[1.65rem] font-extrabold leading-tight tracking-tight text-ink-900">
+            {value}
+          </p>
+          {hint && <p className="mt-1 text-xs text-ink-500">{hint}</p>}
         </div>
         {Icon && (
-          <span className={cn('rounded-lg p-2', t)}>
+          <span className={cn('flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl', t)}>
             <Icon className="h-5 w-5" />
           </span>
         )}
@@ -453,7 +453,7 @@ export function Toast({
       aria-live="polite"
       className={cn(
         'fixed bottom-4 left-1/2 z-50 -translate-x-1/2 rounded-lg px-4 py-3 text-sm text-white shadow-lg',
-        tone === 'success' ? 'bg-slate-900' : 'bg-red-600',
+        tone === 'success' ? 'bg-primary-600' : 'bg-ink-900',
       )}
     >
       {message}
@@ -461,25 +461,7 @@ export function Toast({
   );
 }
 
+/** Compatibilidade: usa o logótipo oficial (azul em fundo claro, branco em fundo azul). */
 export function Wordmark({ className, light }: { className?: string; light?: boolean }) {
-  return (
-    <span
-      className={cn(
-        'inline-flex items-baseline gap-1 font-bold tracking-tight',
-        light ? 'text-white' : 'text-brand-800',
-        className,
-      )}
-      aria-label="Puro Marketing PM2.0"
-    >
-      <span
-        className={cn(
-          'rounded-md px-1.5 py-0.5 text-sm',
-          light ? 'bg-white text-brand-800' : 'bg-brand-600 text-white',
-        )}
-      >
-        PM
-      </span>
-      <span>2.0</span>
-    </span>
-  );
+  return <BrandLogo variant={light ? 'white' : 'blue'} height={32} withName className={className} />;
 }

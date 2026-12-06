@@ -1,12 +1,22 @@
 import type { Metadata, Viewport } from 'next';
+import '@fontsource-variable/plus-jakarta-sans';
 import './globals.css';
 
 export const metadata: Metadata = {
-  title: { default: 'PM2.0 — Puro Marketing', template: '%s · PM2.0' },
+  title: { default: 'Puro Marketing 2.0', template: '%s · Puro Marketing 2.0' },
   description:
-    'Publicidade nas redes sociais em dois passos, paga em kwanzas, avaliada pela equipa Puro Marketing.',
+    'Plataforma Puro Marketing 2.0: anúncios nas redes sociais em dois passos, pagos em kwanzas e avaliados pela equipa Puro Marketing.',
+  applicationName: 'Puro Marketing 2.0',
+  openGraph: {
+    title: 'Puro Marketing 2.0',
+    siteName: 'Puro Marketing 2.0',
+    locale: 'pt_AO',
+    type: 'website',
+  },
+  robots: { index: false, follow: false },
 };
-export const viewport: Viewport = { width: 'device-width', initialScale: 1, themeColor: '#312e81' };
+// Azul principal da paleta oficial (meta theme-color não aceita variáveis CSS). brand-check: allow
+export const viewport: Viewport = { width: 'device-width', initialScale: 1, themeColor: '#212F98' };
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (

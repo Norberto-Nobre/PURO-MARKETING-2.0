@@ -35,7 +35,8 @@
     "dev:worker": "npm run dev -w apps/worker",
     "dev:web": "npm run dev -w apps/web",
     "secrets:scan": "node scripts/secret-scan.mjs",
-    "env:check": "node scripts/check-env-example.mjs"
+    "env:check": "node scripts/check-env-example.mjs",
+    "brand:check": "node scripts/brand-check.mjs"
   },
   "devDependencies": {
     "@eslint/js": "9.39.5",

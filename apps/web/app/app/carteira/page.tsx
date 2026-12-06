@@ -1,5 +1,5 @@
 'use client';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { CreditCard, PiggyBank, Receipt, Wallet } from 'lucide-react';
 import {
   Alert,
@@ -49,6 +49,10 @@ export default function Carteira() {
   const [err, setErr] = useState<string | null>(null);
   const [toast, setToast] = useState<string | null>(null);
   const [key, setKey] = useState(newIdempotencyKey('topup'));
+  // Atalho do cabeçalho/dashboard ("Carregar"): abre o formulário de carregamento (nunca cobra sem confirmação).
+  useEffect(() => {
+    if (new URLSearchParams(window.location.search).get('carregar') === '1') setOpen(true);
+  }, []);
   if (w.loading) return <LoadingBlock />;
   if (w.error) return <ErrorState error={w.error} onRetry={w.reload} />;
   const topup = async () => {

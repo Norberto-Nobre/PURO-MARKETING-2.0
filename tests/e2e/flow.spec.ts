@@ -4,8 +4,8 @@ import {
   db,
   dismissTutorial,
   expectNoHorizontalScroll,
+  fillRegistration,
   login,
-  PASSWORD,
   png1080,
   totp,
 } from './helpers';
@@ -20,12 +20,12 @@ test.describe.serial('fluxo completo PM2.0 (pagamentos FAKE, Meta MOCK)', () => 
     await page.goto('/');
     await expect(page.getByRole('heading', { level: 1 })).toContainText('dois passos');
     await page.getByRole('link', { name: 'Criar conta' }).first().click();
-    await page.getByLabel('O seu nome').fill('Ana Teste');
-    await page.getByLabel('Nome da empresa').fill('Pastelaria E2E');
-    await page.getByLabel('E-mail').fill(clientEmail);
-    await page.getByLabel('Palavra-passe').fill(PASSWORD);
-    await page.getByRole('checkbox').check();
-    await page.getByRole('button', { name: 'Criar conta' }).click();
+    await fillRegistration(page, {
+      firstName: 'Ana',
+      lastName: 'Teste',
+      company: 'Pastelaria E2E',
+      email: clientEmail,
+    });
     await expect(page).toHaveURL(/\/app\/perfil/);
     await dismissTutorial(clientEmail);
     await expect(page.getByText('Confirme o seu e-mail')).toBeVisible();
@@ -67,7 +67,7 @@ test.describe.serial('fluxo completo PM2.0 (pagamentos FAKE, Meta MOCK)', () => 
   test('cria campanha em exactamente dois passos e paga (FAKE)', async ({ page }) => {
     await login(page, clientEmail);
     await expect(page).toHaveURL(/\/app/);
-    await page.getByRole('link', { name: 'Criar campanha' }).first().click();
+    await page.getByRole('link', { name: 'Criar Nova Campanha' }).first().click();
     // Ecrã preparatório (não é um terceiro passo): plataforma + identidade comercial autorizada
     await expect(page.getByRole('heading', { name: 'Antes de começar' })).toBeVisible();
     await expect(page.getByRole('radio', { name: /^Meta/ })).toBeChecked();
@@ -242,12 +242,12 @@ test.describe.serial('fluxo completo PM2.0 (pagamentos FAKE, Meta MOCK)', () => 
     const p2 = await ctx.newPage();
     const email2 = `outro.${stamp}@teste.ao`;
     await p2.goto('/registar');
-    await p2.getByLabel('O seu nome').fill('Outro Cliente');
-    await p2.getByLabel('Nome da empresa').fill('Outra Lda');
-    await p2.getByLabel('E-mail').fill(email2);
-    await p2.getByLabel('Palavra-passe').fill(PASSWORD);
-    await p2.getByRole('checkbox').check();
-    await p2.getByRole('button', { name: 'Criar conta' }).click();
+    await fillRegistration(p2, {
+      firstName: 'Outro',
+      lastName: 'Cliente',
+      company: 'Outra Lda',
+      email: email2,
+    });
     await expect(p2).toHaveURL(/\/app\/perfil/);
     await p2.goto(campaignUrl);
     await expect(p2.getByText('Não foi possível carregar')).toBeVisible();

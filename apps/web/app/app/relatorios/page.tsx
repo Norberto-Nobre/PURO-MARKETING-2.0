@@ -136,11 +136,11 @@ export default function Relatorios() {
               <div className="h-64">
                 <ResponsiveContainer>
                   <BarChart data={data.daily.map((r: any) => ({ ...r, kz: r.spendMinor / 100 }))}>
-                    <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" />
+                    <CartesianGrid strokeDasharray="3 3" stroke="var(--pm-border)" />
                     <XAxis dataKey="date" fontSize={12} tickFormatter={(v) => v.slice(5)} />
                     <YAxis fontSize={12} width={70} />
                     <Tooltip formatter={(v: any) => formatKz(Number(v) * 100)} />
-                    <Bar dataKey="kz" name="Gasto" fill="#4338ca" />
+                    <Bar dataKey="kz" name="Gasto" fill="var(--pm-primary)" />
                   </BarChart>
                 </ResponsiveContainer>
               </div>

@@ -93,3 +93,17 @@ Nada desta lista foi executado no VPS real (sem autorização de acesso). Cada i
 | Homologação Meta aprovada                   | Gestor de Tráfego   | registos M1–M9                         |
 | Autorização explícita para pagamentos reais | Direcção            | registo escrito                        |
 | Autorização explícita para publicação real  | Direcção            | registo escrito                        |
+
+## J. Homologação em `demo.puro-marketing.com` (DEPLOY §12)
+
+- [ ] Backup da demo actual (`scripts/backup.sh`) e SHA anterior registado
+- [ ] Base nova `pm20_demo` + utilizador MySQL dedicado; base antiga intocada
+- [ ] Redis dedicado (6380) a responder; filas com prefixo `pm2:staging`
+- [ ] `/home/pm20-demo/pm2.env` (chmod 600): `NODE_ENV=production`, `APP_ENV=staging`, `TRUST_PROXY=true`, `SEED_DEMO=false`, `META_PROVIDER_MODE=real`, `PAYMENT_PROVIDER_MODE=appypay`, URLs `https://demo.puro-marketing.com`
+- [ ] `loadConfig()` sem erros; `migrate deploy`; seed sem dados fictícios; saldo inicial zero
+- [ ] Administrador criado com `bootstrap-admin` e MFA activo
+- [ ] PM2 com `ecosystem.demo.config.cjs` (processos `pm20-demo-*`), `health`/`ready` OK
+- [ ] NGINX: Basic Auth em tudo excepto `POST /api/webhooks/appypay`; `nginx -t` OK
+- [ ] AppyPay sandbox A1–A10 sem divergências; depois **uma** cobrança GPO autorizada (HOMOLOGACAO-APPYPAY §4); UMM inactivo
+- [ ] Meta: OAuth real, campanha `PM20-HOMOLOGACAO-AAAAMMDD-XXXX` criada em PAUSED e verificada por leitura da API; activação só com confirmação escrita (campanha, orçamento, período, conta)
+- [ ] Plano de rollback (DEPLOY §12.8) revisto antes de começar

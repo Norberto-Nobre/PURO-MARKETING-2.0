@@ -42,10 +42,25 @@ export class WalletController {
       _sum: { amountMinor: true },
       _count: true,
     });
+    // Montantes consumidos e liquidados (só leitura das reservas; o saldo continua a vir do ledger).
+    const res = await this.db.reservation.aggregate({
+      where: { organizationId: org.id },
+      _sum: { consumedMinor: true, refundedMinor: true },
+    });
+    const settled = await this.db.campaignSettlement.findMany({
+      where: { organizationId: org.id, status: 'SETTLED' },
+      select: { reservationId: true },
+    });
+    const settledRes = await this.db.reservation.aggregate({
+      where: { organizationId: org.id, id: { in: settled.map((x) => x.reservationId) } },
+      _sum: { consumedMinor: true, refundedMinor: true },
+    });
     return {
       currency: 'AOA',
       availableMinor: b.available,
       reservedMinor: b.reserved,
+      consumedMinor: n(res._sum.consumedMinor) - n(res._sum.refundedMinor),
+      settledMinor: n(settledRes._sum.consumedMinor) - n(settledRes._sum.refundedMinor),
       pendingMinor: n(pending._sum.amountMinor),
       pendingCount: pending._count,
       paymentMethods: this.payments.enabledMethods(),

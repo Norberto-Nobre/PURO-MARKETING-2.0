@@ -1,6 +1,6 @@
 'use client';
 import Link from 'next/link';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Megaphone, Search } from 'lucide-react';
 import {
   Button,
@@ -23,6 +23,14 @@ export default function Campanhas() {
   const [status, setStatus] = useState('');
   const [q, setQ] = useState('');
   const [term, setTerm] = useState('');
+  // Pesquisa global do cabeçalho: /app/campanhas?q=…
+  useEffect(() => {
+    const initial = new URLSearchParams(window.location.search).get('q') ?? '';
+    if (initial) {
+      setQ(initial);
+      setTerm(initial);
+    }
+  }, []);
   const { data, error, loading, reload } = useApi<any[]>(
     `/campaigns?${new URLSearchParams({ ...(status ? { status } : {}), ...(term ? { q: term } : {}) })}`,
   );
